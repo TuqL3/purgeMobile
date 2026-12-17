@@ -123,4 +123,33 @@ class RulesTest {
         internal.deleteRecursively()
         sd.deleteRecursively()
     }
+
+    @Test
+    fun deletePickedByHand() {
+        val root = Files.createTempDirectory("picked").toFile()
+        val outside = Files.createTempDirectory("outside").toFile()
+        fun file(rel: String, text: String = "x") = File(root, rel).apply { parentFile!!.mkdirs(); writeText(text) }
+        val album = file("Pictures/Trip/a.jpg", "12345").parentFile!!
+        file("Pictures/Trip/.hidden/b.jpg", "67")
+        val dcim = file("DCIM/Camera/c.jpg").parentFile!!.parentFile!!
+        val appData = file("Android/data/com.app/d.bin")
+        val keep = File(outside, "keep.txt").apply { writeText("keep") }
+        val link = File(root, "Download/link").apply { parentFile!!.mkdirs() }
+        Files.createSymbolicLink(link.toPath(), outside.toPath())
+
+        assertFalse(Rules.canPick(root, root))          // the volume itself
+        assertFalse(Rules.canPick(root, dcim))          // protected top-level folder
+        assertTrue(Rules.canPick(root, File(dcim, "Camera")))
+        assertFalse(Rules.canPick(root, appData))       // other apps' private data
+        assertFalse(Rules.canPick(root, File(root, "Download"))) // protected
+
+        val (n, bytes) = Scanner(root).deletePicked(listOf(album.path, dcim.path, appData.path, link.path))
+        assertEquals(1, n) // only the album: DCIM and Android/data refused; the link resolves outside root
+        assertEquals(7L, bytes) // a.jpg + hidden b.jpg
+        assertFalse(album.exists())
+        assertTrue(dcim.exists() && appData.exists())
+        assertTrue(keep.exists()) // symlink target untouched
+        root.deleteRecursively()
+        outside.deleteRecursively()
+    }
 }

@@ -37,6 +37,9 @@ In hidden app folders only large files and duplicates are listed, always as *Che
 keeps the visible copy over one inside a hidden folder.
 
 **All folders** shows every folder with its size, largest first, hidden ones included, and opens any file.
+Any file or folder there can be ticked and deleted by hand (a folder with everything inside), except the
+volume itself and the standard top-level folders (DCIM, Download, Pictures, Android…), which are shown as
+protected. Symlinks are removed, never followed.
 
 Files preview inside the app: images (pinch / double-tap zoom), video and audio with a seek bar, PDF pages,
 and text or log files (first 200 K characters). Tap a thumbnail to preview, or a row for its details
@@ -49,7 +52,8 @@ album art, and the icon inside each APK.
 
 ## Safety
 
-- Allowlist: a file no rule matches is never listed, so never deleted.
+- Allowlist: a file no rule matches is never listed, so never deleted by the category screens. Only the
+  folder map deletes what the user ticks by hand, and it still refuses protected folders.
 - Never entered: `Android/data`, `Android/obb`, symlinks.
 - Never listed: hidden files (except thumbnail cache files), `.nomedia`, hidden or standard top-level folders,
   and small files inside hidden app folders. Nothing in a hidden folder is ever *Safe to clean*.

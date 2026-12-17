@@ -562,9 +562,6 @@ fun FilesScreen(state: CleanerState, c: Category, back: () -> Unit, delete: (Lis
     val sel = all.filter { it.path in state.selected }
     val allSelected = all.isNotEmpty() && sel.size == all.size
     // Keeps the bar's text while it slides away after the last item is deselected or deleted.
-    var lastSel by remember { mutableStateOf(sel) }
-    if (sel.isNotEmpty()) lastSel = sel
-
     Column(Modifier.fillMaxSize()) {
         TopBar(c.title, "${plural(all.size, "mục")} · ${ctx.fmt(all.sumOf { it.size })}", back)
         LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -614,22 +611,30 @@ fun FilesScreen(state: CleanerState, c: Category, back: () -> Unit, delete: (Lis
                 }
             }
         }
-        AnimatedVisibility(
-            visible = sel.isNotEmpty(),
-            enter = slideInVertically { it } + fadeIn(),
-            exit = slideOutVertically { it } + fadeOut(),
-        ) {
-            Surface(tonalElevation = 3.dp, shadowElevation = 12.dp) {
-                Row(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 20.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text("Đã chọn ${lastSel.size}", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-                        AnimatedBytes(lastSel.sumOf { it.size }, MaterialTheme.typography.bodySmall, FontWeight.Normal, MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                    Button(onClick = { delete(sel) }, colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)) {
-                        Icon(Icons.Outlined.Delete, null, Modifier.size(18.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text("Xóa")
-                    }
+        DeleteBar(sel, delete)
+    }
+}
+
+/** Slides up while something is selected: count, size and the red Delete button. */
+@Composable
+fun DeleteBar(sel: List<Item>, delete: (List<Item>) -> Unit) {
+    var lastSel by remember { mutableStateOf(sel) } // keeps the text while the bar slides away
+    if (sel.isNotEmpty()) lastSel = sel
+    AnimatedVisibility(
+        visible = sel.isNotEmpty(),
+        enter = slideInVertically { it } + fadeIn(),
+        exit = slideOutVertically { it } + fadeOut(),
+    ) {
+        Surface(tonalElevation = 3.dp, shadowElevation = 12.dp) {
+            Row(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 20.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("Đã chọn ${lastSel.size}", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                    AnimatedBytes(lastSel.sumOf { it.size }, MaterialTheme.typography.bodySmall, FontWeight.Normal, MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                Button(onClick = { delete(sel) }, colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)) {
+                    Icon(Icons.Outlined.Delete, null, Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Xóa")
                 }
             }
         }

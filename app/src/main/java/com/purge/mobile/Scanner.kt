@@ -2,6 +2,7 @@ package com.purge.mobile
 
 import java.io.File
 import java.nio.file.Files
+import java.nio.file.LinkOption
 import java.security.MessageDigest
 
 // Pure JVM code (no android.*) so the safety rules run in plain unit tests.
@@ -105,6 +106,23 @@ object Rules {
     fun emptyFolder(rel: String): Verdict? =
         if (rel in STANDARD_DIRS || rel.split('/').any { it.startsWith(".") }) null
         else Verdict(Category.EMPTY_FOLDERS, Safety.SAFE, "Thư mục rỗng")
+
+    /** Top-level folders Android and apps expect (DCIM, Download, Android…): never deleted, even by hand. */
+    fun isProtected(rel: String): Boolean = rel.isEmpty() || rel in STANDARD_DIRS
+
+    /**
+     * Files and folders the user picks by hand in the folder map: anything inside [root] the scanner can
+     * reach, except the protected top-level folders. Checked again right before deleting.
+     */
+    fun canPick(root: File, target: File): Boolean {
+        val base = root.canonicalPath + "/"
+        val path = target.canonicalPath
+        if (!path.startsWith(base) || !target.exists()) return false
+        val rel = path.removePrefix(base)
+        if (isProtected(rel)) return false
+        val parts = rel.split('/')
+        return (1..parts.size).all { canEnter(parts.subList(0, it).joinToString("/")) }
+    }
 
     /** Re-checked right before every delete: inside root, reachable by the scanner, not a standard folder. */
     fun isDeletable(root: File, target: File): Boolean {
@@ -239,5 +257,34 @@ class Scanner(private val roots: List<File>, private val now: Long = System.curr
             }
         }
         return count to bytes
+    }
+
+    /**
+     * Deletes paths the user picked in the folder map, folders with everything inside. Returns how many
+     * picked paths are fully gone and the bytes of files removed. Symlinks are removed, never followed.
+     */
+    fun deletePicked(paths: List<String>): Pair<Int, Long> {
+        var count = 0
+        var bytes = 0L
+        for (p in paths) {
+            val f = File(p)
+            val root = rootOf(p) ?: continue
+            if (!Rules.canPick(root, f)) continue
+            bytes += deleteTree(f)
+            if (!Files.exists(f.toPath(), LinkOption.NOFOLLOW_LINKS)) count++
+        }
+        return count to bytes
+    }
+
+    private fun deleteTree(f: File): Long {
+        var bytes = 0L
+        if (Files.isDirectory(f.toPath(), LinkOption.NOFOLLOW_LINKS)) {
+            f.listFiles()?.forEach { bytes += deleteTree(it) }
+            f.delete()
+        } else {
+            val size = if (Files.isSymbolicLink(f.toPath())) 0 else f.length()
+            if (f.delete()) bytes += size
+        }
+        return bytes
     }
 }

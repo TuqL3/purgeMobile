@@ -240,6 +240,16 @@ class CleanerState(val volumes: List<Volume>) {
         }
     }
 
+    /** Deletes what the user picked in the folder map, then rescans so sizes and lists match the disk. */
+    suspend fun deletePicked(ctx: Context, items: List<Item>): Pair<Int, Long> {
+        val result = withContext(Dispatchers.IO) { Scanner(roots).deletePicked(items.map { it.path }) }
+        MediaScannerConnection.scanFile(ctx, items.map { it.path }.toTypedArray(), null, null)
+        selected = selected.filter { File(it).exists() }.toSet()
+        scan()
+        lastFreed = result.second
+        return result
+    }
+
     suspend fun delete(ctx: Context, items: List<Item>): Pair<Int, Long> {
         val result = withContext(Dispatchers.IO) { Scanner(roots).delete(items) }
         // Let the gallery / MediaStore forget deleted files.
@@ -286,6 +296,7 @@ fun App(resumes: Int) {
     val allFiles = remember(resumes) { Environment.isExternalStorageManager() }
     var screen by remember { mutableStateOf<Screen>(Screen.Home) }
     var pending by remember { mutableStateOf<List<Item>?>(null) }
+    var pendingPicked by remember { mutableStateOf<List<Item>?>(null) } // from the folder map
     var details by remember { mutableStateOf<Item?>(null) }
     var viewing by remember { mutableStateOf<Item?>(null) }
     var viewingSelectable by remember { mutableStateOf(true) }
@@ -333,6 +344,7 @@ fun App(resumes: Int) {
                                 state, s.path,
                                 open = { screen = Screen.Folder(it) },
                                 up = { screen = state.up(s) },
+                                delete = { pendingPicked = it },
                                 view = { item, selectable ->
                                     viewingSelectable = selectable
                                     viewing = item
@@ -382,10 +394,27 @@ fun App(resumes: Int) {
             },
         )
     }
+
+    pendingPicked?.let { items ->
+        val folders = items.count { File(it.path).isDirectory }
+        ConfirmDelete(
+            items,
+            note = if (folders > 0) "Gồm ${plural(folders, "thư mục")} và mọi thứ bên trong." else null,
+            onDismiss = { pendingPicked = null },
+            onConfirm = {
+                pendingPicked = null
+                scope.launch {
+                    val (n, bytes) = state.deletePicked(ctx, items)
+                    val skipped = if (n < items.size) " · không xóa được ${items.size - n}" else ""
+                    snackbar.showSnackbar("Đã giải phóng ${ctx.fmt(bytes)} · đã xóa ${plural(n, "mục")}$skipped")
+                }
+            },
+        )
+    }
 }
 
 @Composable
-fun ConfirmDelete(items: List<Item>, onDismiss: () -> Unit, onConfirm: () -> Unit) {
+fun ConfirmDelete(items: List<Item>, note: String? = null, onDismiss: () -> Unit, onConfirm: () -> Unit) {
     val ctx = LocalContext.current
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -399,13 +428,14 @@ fun ConfirmDelete(items: List<Item>, onDismiss: () -> Unit, onConfirm: () -> Uni
                     "Xóa vĩnh viễn. Android không có thùng rác cho các file này.",
                     color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall,
                 )
+                note?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold) }
                 Spacer(Modifier.height(12.dp))
                 items.take(6).forEach {
                     Row(Modifier.padding(vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
                         FileThumb(it, 28.dp)
                         Spacer(Modifier.width(10.dp))
                         Text(File(it.path).name, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                        Text(if (it.verdict.category == Category.EMPTY_FOLDERS) "Trống" else ctx.fmt(it.size), style = MaterialTheme.typography.bodySmall)
+                        Text(if (it.size == 0L && File(it.path).isDirectory) "Trống" else ctx.fmt(it.size), style = MaterialTheme.typography.bodySmall)
                     }
                 }
                 if (items.size > 6) {
