@@ -11,4 +11,4 @@ fun daysUnused(lastUsed: Long, now: Long): Int? {
     return if (days >= UNUSED_DAYS) days else null
 }
 
-fun unusedLabel(days: Int) = if (days > USAGE_WINDOW_DAYS) "Không dùng hơn $USAGE_WINDOW_DAYS ngày" else "Không dùng $days ngày"
+fun unusedLabel(days: Int) = if (days > USAGE_WINDOW_DAYS) Msg("unused_over", USAGE_WINDOW_DAYS) else Msg("unused_days", days)

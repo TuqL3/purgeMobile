@@ -29,7 +29,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -40,34 +40,36 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 
 /** Purge's trash: what was deleted in the last [Trash.KEEP_DAYS] days, to restore or delete for good. */
 @Composable
-fun TrashScreen(state: CleanerState, scroll: LazyListState, back: () -> Unit, history: () -> Unit) {
+/** [scope]: the app-level scope, so leaving the screen mid-purge does not cancel the bookkeeping. */
+fun TrashScreen(state: CleanerState, scroll: LazyListState, scope: CoroutineScope, back: () -> Unit, history: () -> Unit) {
     val ctx = LocalContext.current
-    val scope = rememberCoroutineScope()
     var confirm by remember { mutableStateOf<List<Trash.Entry>?>(null) }
     val all = state.trashed
     Column(Modifier.fillMaxSize()) {
-        TopBar("Thùng rác", "${plural(all.size, "mục")} · ${ctx.fmt(all.sumOf { it.size })}", back)
+        TopBar(stringResource(R.string.common_trash), pluralStringResource(R.plurals.n_items, all.size, all.size) + " · " + ctx.fmt(all.sumOf { it.size }), back)
         LazyColumn(Modifier.weight(1f), state = scroll, contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             item(key = "info") {
                 Card(shape = RoundedCornerShape(20.dp), colors = CardDefaults.cardColors(containerColor = Category.TRASH.accent.copy(alpha = 0.08f))) {
                     Column(Modifier.padding(16.dp)) {
                         Text(
-                            "Mục bạn xóa nằm đây ${Trash.KEEP_DAYS} ngày rồi tự xóa hẳn. Dung lượng chỉ được giải phóng khi mục rời thùng rác.",
+                            stringResource(R.string.trash_info, Trash.KEEP_DAYS),
                             style = MaterialTheme.typography.bodyMedium,
                         )
                         Spacer(Modifier.height(12.dp))
@@ -75,22 +77,23 @@ fun TrashScreen(state: CleanerState, scroll: LazyListState, back: () -> Unit, hi
                             OutlinedButton(onClick = history) {
                                 Icon(Icons.Outlined.History, null, Modifier.size(18.dp))
                                 Spacer(Modifier.width(6.dp))
-                                Text("Lịch sử dọn")
+                                Text(stringResource(R.string.trash_history))
                             }
                             Button(
+                                shapes = ButtonDefaults.shapes(),
                                 onClick = { confirm = all }, enabled = all.isNotEmpty(),
                                 colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
                             ) {
                                 Icon(Icons.Outlined.DeleteSweep, null, Modifier.size(18.dp))
                                 Spacer(Modifier.width(6.dp))
-                                Text("Dọn sạch thùng rác")
+                                Text(stringResource(R.string.trash_empty_all))
                             }
                         }
                     }
                 }
             }
             if (all.isEmpty()) item(key = "empty") {
-                Text("Thùng rác trống.", Modifier.padding(16.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(stringResource(R.string.trash_is_empty), Modifier.padding(16.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             items(all, key = { it.id + it.original }) { e ->
                 TrashRow(
@@ -106,18 +109,19 @@ fun TrashScreen(state: CleanerState, scroll: LazyListState, back: () -> Unit, hi
         AlertDialog(
             onDismissRequest = { confirm = null },
             icon = { Icon(Icons.Outlined.DeleteForever, null, tint = MaterialTheme.colorScheme.error) },
-            title = { Text(if (entries.size == all.size && entries.size > 1) "Dọn sạch thùng rác?" else "Xóa vĩnh viễn ${plural(entries.size, "mục")}?") },
-            text = { Text("Sẽ giải phóng ${ctx.fmt(entries.sumOf { it.size })}. Không khôi phục được nữa.") },
+            title = { Text(if (entries.size == all.size && entries.size > 1) stringResource(R.string.trash_empty_all_q) else stringResource(R.string.trash_delete_q, pluralStringResource(R.plurals.n_items, entries.size, entries.size))) },
+            text = { Text(stringResource(R.string.trash_free_warning, ctx.fmt(entries.sumOf { it.size }))) },
             confirmButton = {
                 Button(
+                    shapes = ButtonDefaults.shapes(),
                     onClick = {
                         confirm = null
                         scope.launch { state.purgeTrash(ctx, entries) }
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
-                ) { Text("Xóa vĩnh viễn") }
+                ) { Text(stringResource(R.string.common_delete_forever)) }
             },
-            dismissButton = { TextButton(onClick = { confirm = null }) { Text("Hủy") } },
+            dismissButton = { TextButton(onClick = { confirm = null }) { Text(stringResource(R.string.common_cancel)) } },
         )
     }
 }
@@ -129,24 +133,24 @@ private fun TrashRow(e: Trash.Entry, folder: String, modifier: Modifier, restore
         Column(Modifier.fillMaxWidth().padding(start = 12.dp, top = 10.dp, end = 12.dp, bottom = 4.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (e.isDir) IconBadge(Icons.Outlined.Folder, Category.EMPTY_FOLDERS.accent, 56)
-                else FileThumb(Item(e.file.path, e.size, e.deletedAt, Verdict(Category.LARGE, Safety.CHECK, "")))
+                else FileThumb(Item(e.file.path, e.size, e.deletedAt, Verdict(Category.LARGE, Safety.CHECK, Msg(""))))
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
                     Text(File(e.original).name, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text("từ $folder", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text("đã xóa ${ago(e.deletedAt)}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(stringResource(R.string.trash_from, folder), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(stringResource(R.string.trash_deleted_ago, ago(ctx, e.deletedAt).toString()), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 Spacer(Modifier.width(8.dp))
                 Text(ctx.fmt(e.size), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                 TextButton(onClick = delete) {
-                    Text("Xóa vĩnh viễn", color = MaterialTheme.colorScheme.error)
+                    Text(stringResource(R.string.common_delete_forever), color = MaterialTheme.colorScheme.error)
                 }
                 TextButton(onClick = restore) {
                     Icon(Icons.Outlined.RestoreFromTrash, null, Modifier.size(18.dp))
                     Spacer(Modifier.width(6.dp))
-                    Text("Khôi phục")
+                    Text(stringResource(R.string.trash_restore))
                 }
             }
         }
@@ -160,29 +164,29 @@ fun HistoryScreen(back: () -> Unit) {
     val records by produceState<List<History.Record>?>(null) { value = withContext(Dispatchers.IO) { ctx.history().list() } }
     val list = records
     Column(Modifier.fillMaxSize()) {
-        TopBar("Lịch sử dọn", list?.let { plural(it.size, "lần") }, back)
+        TopBar(stringResource(R.string.trash_history), list?.let { pluralStringResource(R.plurals.trash_times, it.size, it.size) }, back)
         LazyColumn(contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             item {
                 Card(shape = RoundedCornerShape(24.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)) {
                     Column(Modifier.fillMaxWidth().padding(20.dp)) {
-                        Text("Đã giải phóng tổng cộng", style = MaterialTheme.typography.labelLarge)
+                        Text(stringResource(R.string.trash_freed_total), style = MaterialTheme.typography.labelLarge)
                         AnimatedBytes(list.orEmpty().filter { it.freed }.sumOf { it.bytes }, MaterialTheme.typography.displaySmall)
-                        Text("Mục vào thùng rác được tính khi bị xóa hẳn.", style = MaterialTheme.typography.bodySmall)
+                        Text(stringResource(R.string.trash_freed_note), style = MaterialTheme.typography.bodySmall)
                     }
                 }
             }
             when {
-                list == null -> item { Box(Modifier.fillMaxWidth().padding(48.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator() } }
-                list.isEmpty() -> item { Text("Chưa dọn lần nào.", Modifier.padding(16.dp), color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                list == null -> item { Box(Modifier.fillMaxWidth().padding(48.dp), contentAlignment = Alignment.Center) { LoadingIndicator() } }
+                list.isEmpty() -> item { Text(stringResource(R.string.trash_no_history), Modifier.padding(16.dp), color = MaterialTheme.colorScheme.onSurfaceVariant) }
                 else -> items(list) { r ->
                     Card(shape = RoundedCornerShape(16.dp), colors = whiteCard()) {
                         Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
                             IconBadge(if (r.freed) Icons.Outlined.DeleteForever else Icons.Outlined.Delete, if (r.freed) Safety.SAFE.color() else Category.TRASH.accent, 40)
                             Spacer(Modifier.width(12.dp))
                             Column(Modifier.weight(1f)) {
-                                Text(r.kind, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(Msg(r.kind, Trash.KEEP_DAYS).text(ctx), style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 Text(
-                                    "${plural(r.count, "mục")} · " + DateUtils.formatDateTime(ctx, r.time, DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_SHOW_TIME),
+                                    ctx.resources.getQuantityString(R.plurals.n_items, r.count, r.count) + " · " + DateUtils.formatDateTime(ctx, r.time, DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_SHOW_TIME),
                                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                             }

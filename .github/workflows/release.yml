@@ -1,0 +1,65 @@
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    env:
+      # Release key's SHA-256; the job refuses to publish anything signed by another key.
+      EXPECTED_SHA256: F9:04:53:66:38:01:51:BB:25:A8:67:20:5D:6B:34:3F:26:82:6F:8E:CC:84:10:4F:20:8B:F0:25:EE:2D:ED:AB
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Decode keystore (fails without it, so no debug-signed APK is ever published)
+        env:
+          KEYSTORE_B64: ${{ secrets.PURGE_KEYSTORE_BASE64 }}
+        run: |
+          if [ -z "$KEYSTORE_B64" ]; then echo "::error::secret PURGE_KEYSTORE_BASE64 is missing"; exit 1; fi
+          echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/purge-release.jks"
+      - name: Build signed APK
+        env:
+          PURGE_STORE_PASSWORD: ${{ secrets.PURGE_STORE_PASSWORD }}
+          PURGE_KEY_ALIAS: ${{ secrets.PURGE_KEY_ALIAS }}
+          PURGE_KEY_PASSWORD: ${{ secrets.PURGE_KEY_PASSWORD }}
+        run: >
+          ./gradlew testDebugUnitTest assembleRelease --console=plain
+          -PPURGE_STORE_FILE="$RUNNER_TEMP/purge-release.jks"
+          -PPURGE_STORE_PASSWORD="$PURGE_STORE_PASSWORD"
+          -PPURGE_KEY_ALIAS="$PURGE_KEY_ALIAS"
+          -PPURGE_KEY_PASSWORD="$PURGE_KEY_PASSWORD"
+      - name: Verify signing certificate and name the APK
+        id: apk
+        run: |
+          APKSIGNER=$(ls "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -1)
+          SRC=app/build/outputs/apk/release/app-release.apk
+          GOT=$("$APKSIGNER" verify --print-certs "$SRC" | grep 'certificate SHA-256 digest' | head -1 | awk '{print $NF}' | tr 'a-f' 'A-F' | sed 's/../&:/g; s/:$//')
+          # apksigner prints plain hex; compare without colons
+          WANT=$(echo "$EXPECTED_SHA256" | tr -d ':')
+          GOT=$(echo "$GOT" | tr -d ':')
+          echo "cert sha256: $GOT"
+          [ "$GOT" = "$WANT" ] || { echo "::error::APK signed with an unexpected key"; exit 1; }
+          OUT="purge-mobile-${GITHUB_REF_NAME}.apk"
+          cp "$SRC" "$OUT"
+          echo "name=$OUT" >> "$GITHUB_OUTPUT"
+          echo "sha=$(sha256sum "$OUT" | awk '{print $1}')" >> "$GITHUB_OUTPUT"
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          NOTES="SHA-256: \`${{ steps.apk.outputs.sha }}\`"
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" "${{ steps.apk.outputs.name }}" --clobber
+            gh release edit "$GITHUB_REF_NAME" --notes "$NOTES"
+          else
+            gh release create "$GITHUB_REF_NAME" "${{ steps.apk.outputs.name }}" --title "$GITHUB_REF_NAME" --notes "$NOTES"
+          fi

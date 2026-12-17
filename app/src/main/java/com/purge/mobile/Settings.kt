@@ -1,6 +1,7 @@
 package com.purge.mobile
 
 import android.Manifest
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.widget.Toast
@@ -30,12 +31,14 @@ import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -45,6 +48,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -77,7 +82,7 @@ fun SettingsScreen(state: CleanerState, list: LazyListState, back: () -> Unit, r
     }
 
     val askNotify = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
-        if (ok) setReminder(true) else Toast.makeText(ctx, "Cần cho phép thông báo để nhắc dọn dẹp", Toast.LENGTH_LONG).show()
+        if (ok) setReminder(true) else Toast.makeText(ctx, ctx.getString(R.string.settings_notify_needed), Toast.LENGTH_LONG).show()
     }
 
     if (choosing) {
@@ -86,13 +91,13 @@ fun SettingsScreen(state: CleanerState, list: LazyListState, back: () -> Unit, r
     }
 
     Column(Modifier.fillMaxSize()) {
-        TopBar("Cài đặt", null, back)
+        TopBar(stringResource(R.string.common_settings), null, back)
         LazyColumn(state = list, contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxSize()) {
             item {
-                Section("Thư mục loại trừ") {
+                Section(stringResource(R.string.settings_excluded)) {
                     Column(Modifier.padding(vertical = 8.dp)) {
                         Text(
-                            "Purge không quét và không đụng tới các thư mục này.",
+                            stringResource(R.string.settings_excluded_note),
                             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
                         )
@@ -101,7 +106,7 @@ fun SettingsScreen(state: CleanerState, list: LazyListState, back: () -> Unit, r
                                 Icon(Icons.Outlined.Folder, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
                                 Spacer(Modifier.width(12.dp))
                                 Text(rel, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                IconButton(onClick = { setExcluded(excluded - rel) }) { Icon(Icons.Outlined.Close, contentDescription = "Bỏ loại trừ $rel") }
+                                IconButton(onClick = { setExcluded(excluded - rel) }) { Icon(Icons.Outlined.Close, contentDescription = stringResource(R.string.settings_unexclude, rel)) }
                             }
                         }
                         Row(
@@ -110,13 +115,13 @@ fun SettingsScreen(state: CleanerState, list: LazyListState, back: () -> Unit, r
                         ) {
                             Icon(Icons.Outlined.Add, null, tint = MaterialTheme.colorScheme.primary)
                             Spacer(Modifier.width(12.dp))
-                            Text("Thêm thư mục", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
+                            Text(stringResource(R.string.settings_add_folder), color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
                         }
                     }
                 }
             }
             item {
-                Section("Nhắc dọn dẹp") {
+                Section(stringResource(R.string.settings_reminder)) {
                     val toggle = { on: Boolean ->
                         val needAsk = on && Build.VERSION.SDK_INT >= 33 &&
                             ctx.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
@@ -128,9 +133,9 @@ fun SettingsScreen(state: CleanerState, list: LazyListState, back: () -> Unit, r
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Column(Modifier.weight(1f)) {
-                            Text("Nhắc tôi dọn dẹp", style = MaterialTheme.typography.bodyLarge)
+                            Text(stringResource(R.string.settings_reminder_switch), style = MaterialTheme.typography.bodyLarge)
                             Text(
-                                "Báo khi bộ nhớ trong còn dưới 10% hoặc đã 7 ngày chưa dọn. Tối đa một thông báo mỗi ngày.",
+                                stringResource(R.string.settings_reminder_note),
                                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
@@ -140,7 +145,7 @@ fun SettingsScreen(state: CleanerState, list: LazyListState, back: () -> Unit, r
                 }
             }
             item {
-                Section("Lịch sử dọn") {
+                Section(stringResource(R.string.trash_history)) {
                     Row(
                         Modifier.fillMaxWidth()
                             .clickable(onClick = openHistory).padding(16.dp),
@@ -148,14 +153,37 @@ fun SettingsScreen(state: CleanerState, list: LazyListState, back: () -> Unit, r
                     ) {
                         Icon(Icons.Outlined.History, null, tint = MaterialTheme.colorScheme.primary)
                         Spacer(Modifier.width(12.dp))
-                        Text("Xem lịch sử dọn", Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
+                        Text(stringResource(R.string.settings_history_view), Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
                         Icon(Icons.Outlined.ChevronRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
             }
             item {
+                var crashes by remember { mutableStateOf(Crashes.count(ctx)) }
+                Section(stringResource(R.string.settings_crashes)) {
+                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(if (crashes > 0) pluralStringResource(R.plurals.settings_crashes_n, crashes, crashes) else stringResource(R.string.settings_crashes_none), style = MaterialTheme.typography.bodyLarge)
+                        if (crashes > 0) {
+                            Text(
+                                stringResource(R.string.settings_crashes_note),
+                                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Button(shapes = ButtonDefaults.shapes(), onClick = {
+                                    val send = Intent(Intent.ACTION_SEND).setType("text/plain")
+                                        .putExtra(Intent.EXTRA_SUBJECT, ctx.getString(R.string.settings_crash_subject, BuildConfig.VERSION_NAME))
+                                        .putExtra(Intent.EXTRA_TEXT, Crashes.file(ctx).readText())
+                                    ctx.startActivity(Intent.createChooser(send, ctx.getString(R.string.settings_crash_send)))
+                                }) { Text(stringResource(R.string.settings_crash_send)) }
+                                TextButton(onClick = { Crashes.file(ctx).delete(); crashes = 0 }) { Text(stringResource(R.string.common_delete)) }
+                            }
+                        }
+                    }
+                }
+            }
+            item {
                 Text(
-                    "Phiên bản ${BuildConfig.VERSION_NAME}", style = MaterialTheme.typography.bodySmall,
+                    stringResource(R.string.settings_version, BuildConfig.VERSION_NAME), style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 4.dp, top = 8.dp),
                 )
             }
@@ -183,7 +211,7 @@ private fun FolderChooser(state: CleanerState, taken: Set<String>, close: () -> 
     BackHandler { up() }
 
     Column(Modifier.fillMaxSize()) {
-        TopBar(if (here == null) "Chọn thư mục" else rel.ifEmpty { state.volumes.first { it.dir == here }.name }, rel.ifEmpty { null }, ::up)
+        TopBar(if (here == null) stringResource(R.string.settings_choose_folder) else rel.ifEmpty { state.volumes.first { it.dir == here }.name }, rel.ifEmpty { null }, ::up)
         LazyColumn(Modifier.weight(1f)) {
             items(dirs, key = { it.path }) { f ->
                 Row(Modifier.fillMaxWidth().clickable { at = f }.padding(horizontal = 16.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -193,11 +221,11 @@ private fun FolderChooser(state: CleanerState, taken: Set<String>, close: () -> 
                     Icon(Icons.Outlined.ChevronRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
-            if (dirs.isEmpty()) item { Text("Không có thư mục con", Modifier.padding(16.dp), color = MaterialTheme.colorScheme.onSurfaceVariant) }
+            if (dirs.isEmpty()) item { Text(stringResource(R.string.settings_no_subfolders), Modifier.padding(16.dp), color = MaterialTheme.colorScheme.onSurfaceVariant) }
         }
         // The volume root itself can't be excluded: that would be the whole phone.
-        Button(onClick = { pick(rel) }, enabled = rel.isNotEmpty() && rel !in taken, modifier = Modifier.fillMaxWidth().padding(16.dp)) {
-            Text("Loại trừ thư mục này")
+        Button(shapes = ButtonDefaults.shapes(), onClick = { pick(rel) }, enabled = rel.isNotEmpty() && rel !in taken, modifier = Modifier.fillMaxWidth().padding(16.dp)) {
+            Text(stringResource(R.string.settings_exclude_this))
         }
     }
 }

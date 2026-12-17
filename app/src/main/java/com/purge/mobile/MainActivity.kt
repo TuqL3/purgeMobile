@@ -1,5 +1,9 @@
 package com.purge.mobile
 
+import androidx.annotation.PluralsRes
+import androidx.annotation.StringRes
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.animation.core.Animatable
@@ -11,7 +15,6 @@ import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -75,7 +78,9 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.LinearWavyProgressIndicator
+import androidx.compose.material3.MaterialExpressiveTheme
+import androidx.compose.material3.MotionScheme
 import androidx.core.content.FileProvider
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ModalBottomSheet
@@ -94,6 +99,7 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -109,7 +115,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -117,13 +125,26 @@ import java.io.File
 class MainActivity : ComponentActivity() {
     // Bumped on every resume so permission checks and the app list refresh after Settings / uninstall.
     private var resumes by mutableIntStateOf(0)
+    private var cleanSafe by mutableStateOf(false) // set by the widget / tile; App shows the SAFE confirmation after the scan
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        Crashes.install(this)
         enableEdgeToEdge()
         Rules.excluded = Prefs.excluded(this) // before the first scan
         Reminder.sync(this)
-        setContent { PurgeTheme { App(resumes) } }
+        cleanSafe = intent.getBooleanExtra(EXTRA_CLEAN_SAFE, false)
+        setContent { PurgeTheme { App(resumes, cleanSafe) { cleanSafe = false } } }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        cleanSafe = intent.getBooleanExtra(EXTRA_CLEAN_SAFE, false)
+    }
+
+    override fun onStop() {
+        super.onStop()
+        FreeSpaceWidget.refresh(this) // free space may have changed (delete, move)
     }
 
     override fun onResume() {
@@ -168,8 +189,11 @@ private val DarkColors = darkColorScheme(
 )
 
 @Composable
-fun PurgeTheme(content: @Composable () -> Unit) =
-    MaterialTheme(colorScheme = if (isSystemInDarkTheme()) DarkColors else LightColors, content = content)
+fun PurgeTheme(content: @Composable () -> Unit) = MaterialExpressiveTheme(
+    colorScheme = if (isSystemInDarkTheme()) DarkColors else LightColors,
+    motionScheme = MotionScheme.expressive(),
+    content = content,
+)
 
 @Composable
 fun Safety.color(): Color {
@@ -189,8 +213,8 @@ fun storageVolumes(ctx: Context): List<Volume> {
     val vols = ctx.getSystemService(StorageManager::class.java).storageVolumes
         .filter { it.state == Environment.MEDIA_MOUNTED }
         .sortedByDescending { it.isPrimary }
-        .mapNotNull { v -> v.directory?.let { Volume(it, if (v.isPrimary) "Bộ nhớ trong" else v.getDescription(ctx)) } }
-    return vols.ifEmpty { listOf(Volume(Environment.getExternalStorageDirectory(), "Bộ nhớ trong")) }
+        .mapNotNull { v -> v.directory?.let { Volume(it, if (v.isPrimary) ctx.getString(R.string.storage_internal) else v.getDescription(ctx)) } }
+    return vols.ifEmpty { listOf(Volume(Environment.getExternalStorageDirectory(), ctx.getString(R.string.storage_internal))) }
 }
 
 class CleanerState(val volumes: List<Volume>, private val cacheDir: File) {
@@ -241,28 +265,53 @@ class CleanerState(val volumes: List<Volume>, private val cacheDir: File) {
 
     fun inCategory(c: Category) = found.filter { it.verdict.category == c }
 
-    suspend fun scan() {
+    /** True while [found] and [folderSizes] come from the last session's cache and a real scan is replacing them. */
+    var stale by mutableStateOf(false)
+        private set
+
+    private val cacheFile get() = File(cacheDir, "last-scan.tsv")
+
+    /** Shows the last scan at once; [scan] must follow. Every delete still re-checks the disk in [Scanner.delete]. */
+    suspend fun loadCached() {
+        val (items, sizes) = withContext(Dispatchers.IO) { ScanCache.load(cacheFile).let { (i, s) -> ScanCache.stillValid(i) to s } }
+        if (items.isEmpty() && sizes.isEmpty()) return
+        found = items
+        folderSizes = sizes
+        stale = true
+    }
+
+    suspend fun scan(ctx: Context) {
         if (scanning) return
         scanning = true
         scannedFiles = 0
         scanDir = ""
         lastFreed = 0
         selected = emptySet()
+        val editsAtStart = edits
         try {
             val scanner = Scanner(roots)
             found = withContext(Dispatchers.IO) {
                 val listed = scanner.scan { n, dir ->
                     scannedFiles = n
-                    scanDir = dir
+                    scanDir = if (dir == Scanner.COMPARING) ctx.getString(R.string.main_scan_comparing) else dir
                 }
-                scanDir = "Đang tìm ảnh gần giống"
+                scanDir = ctx.getString(R.string.main_scan_similar)
                 // A photo another category already lists is not offered twice.
                 val taken = listed.mapTo(HashSet()) { it.path }
-                listed + runCatching { SimilarFinder(cacheDir).find(scanner.photos.filter { it.path !in taken }) }.getOrDefault(emptyList())
+                val finder = SimilarFinder(cacheDir)
+                val similar = runCatching { finder.find(scanner.photos.filter { it.path !in taken }) }.getOrDefault(emptyList())
+                taken += similar.map { it.path }
+                scanDir = ctx.getString(R.string.main_scan_blurry)
+                listed + similar + runCatching { finder.findBlurry(scanner.photos.filter { it.path !in taken }) }.getOrDefault(emptyList())
             }
             folderSizes = scanner.folderSizes.toMap()
+            // shortcut: a delete or move during the scan only drops vanished paths here; sizes catch up on the next scan.
+            if (edits != editsAtStart) settle {}
+            withContext(Dispatchers.IO) { runCatching { ScanCache.save(cacheFile, found, folderSizes) } }
+            scans++
         } finally {
             scanning = false
+            stale = false
         }
     }
 
@@ -282,6 +331,28 @@ class CleanerState(val volumes: List<Volume>, private val cacheDir: File) {
     /** Label and 0..1 while a paste runs. */
     var progress by mutableStateOf<Pair<String, Float>?>(null)
 
+    /** Result card of the last video compression. */
+    var compressed by mutableStateOf<Compressed?>(null)
+
+    /** Writes a compressed copy next to [item]; the original stays until the user trashes it from the result card. */
+    suspend fun compress(ctx: Context, item: Item) {
+        val src = File(item.path)
+        val out = try {
+            if (!withContext(Dispatchers.IO) { FileOps(roots).canReceive(src.parentFile ?: src) }) throw MsgException(Msg("main_err_not_writable"))
+            progress = ctx.getString(R.string.main_progress_compress) to 0f
+            VideoCompressor.compress(src) { progress = ctx.getString(R.string.main_progress_compress) to it }
+        } catch (e: Exception) {
+            if (e is CancellationException) throw e
+            compressed = Compressed(item, null, 0, e.msgOr(Msg("err_video_generic")))
+            return
+        } finally {
+            progress = null
+        }
+        MediaScannerConnection.scanFile(ctx, arrayOf(out.path), null, null)
+        compressed = Compressed(item, out, out.length(), null)
+        settle { shiftSizes(this, roots, null, out.path, out.length()) }
+    }
+
     fun takePicked(move: Boolean, from: String) {
         clip = Clip(picked.values.toList(), move, from)
         picked = emptyMap()
@@ -290,37 +361,38 @@ class CleanerState(val volumes: List<Volume>, private val cacheDir: File) {
     suspend fun paste(ctx: Context, dest: File) {
         val c = clip ?: return
         clip = null
-        val verb = if (c.move) "di chuyển" else "sao chép"
-        progress = "Đang $verb…" to 0f
+        val op = if (c.move) Op.MOVE else Op.COPY
+        val busy = ctx.getString(op.busy)
+        progress = busy to 0f
         val sources = c.items.map { File(it.path) }
         val moved = mutableListOf<Triple<String, String, Long>>()
         val out = withContext(Dispatchers.IO) {
             FileOps(roots).transfer(
                 sources, dest, c.move,
                 moved = { src, target, bytes -> moved += Triple(src.path, target.path, bytes) },
-                progress = { done, total -> progress = "Đang $verb…" to if (total > 0) done.toFloat() / total else 1f },
+                progress = { done, total -> progress = busy to if (total > 0) done.toFloat() / total else 1f },
             )
         }
         progress = null
         // Let the gallery forget the old paths and index the new ones (folders are scanned recursively).
         MediaScannerConnection.scanFile(ctx, (sources.map { it.path } + dest.path).toTypedArray(), null, null)
-        toast = OpResult(out.done, out.failed, out.bytes, verb, "Vào ${folderLabel("${dest.path}/x")} · ${ctx.fmt(out.bytes)}")
+        toast = OpResult(out.done, out.failed, out.bytes, op, Msg("main_note_into", folderLabel("${dest.path}/x"), ctx.fmt(out.bytes)))
         settle { moved.forEach { (from, to, bytes) -> shiftSizes(this, roots, from, to, bytes, copy = !c.move) } }
     }
 
     /** Null on success, else the message to show under the name field. */
-    suspend fun rename(ctx: Context, item: Item, name: String): String? {
+    suspend fun rename(ctx: Context, item: Item, name: String): Msg? {
         val r = withContext(Dispatchers.IO) { FileOps(roots).rename(File(item.path), name) }
-        val renamed = r.getOrElse { return it.message }
+        val renamed = r.getOrElse { return it.msgOr(Msg("err_rename_failed")) }
         picked = picked - item.path
         MediaScannerConnection.scanFile(ctx, arrayOf(item.path, renamed.path), null, null)
         settle { shiftSizes(this, roots, item.path, renamed.path, item.size) }
         return null
     }
 
-    suspend fun newFolder(parent: File, name: String): String? {
+    suspend fun newFolder(parent: File, name: String): Msg? {
         val r = withContext(Dispatchers.IO) { FileOps(roots).newFolder(parent, name) }
-        r.exceptionOrNull()?.let { return it.message }
+        r.exceptionOrNull()?.let { return it.msgOr(Msg("err_mkdir_failed")) }
         revision++
         return null
     }
@@ -353,17 +425,27 @@ class CleanerState(val volumes: List<Volume>, private val cacheDir: File) {
         val paths = items.map { it.path }.toSet()
         // Let the gallery / MediaStore forget deleted files.
         MediaScannerConnection.scanFile(ctx, (paths + trashed.filter { it.original in paths }.map { it.file.path }).toTypedArray(), null, null)
-        settle { items.filterNot { File(it.path).exists() }.forEach { shiftSizes(this, roots, it.path, null, it.size) } }
+        // A folder and something inside it in one batch: only the folder's size leaves, or sizes go negative.
+        val outer = items.filter { i -> items.none { i.path.startsWith(it.path + "/") } }
+        settle { outer.filterNot { File(it.path).exists() }.forEach { shiftSizes(this, roots, it.path, null, it.size) } }
         lastFreed = deleted.second
         if (deleted.first + trashedResult.first > 0) Prefs.markCleaned(ctx)
         val n = deleted.first + trashedResult.first
         val bytes = deleted.second + trashedResult.second
-        return if (trashedResult.first > 0) OpResult(n, items.size - n, bytes, note = "Giữ trong thùng rác ${Trash.KEEP_DAYS} ngày, khôi phục được")
+        return if (trashedResult.first > 0) OpResult(n, items.size - n, bytes, note = Msg("main_note_trash", Trash.KEEP_DAYS))
         else OpResult(n, items.size - n, bytes)
     }
 
+    /** Finished scans since launch; 0 means the lists may still be the cached ones. */
+    var scans by mutableIntStateOf(0)
+        private set
+
+    /** Bumped by every delete / move / rename / restore, so a scan that ran meanwhile knows its lists are older. */
+    private var edits = 0
+
     /** Instead of a full rescan: drops what left the disk from the lists, and lets [shift] fix the folder sizes. */
     private suspend fun settle(shift: MutableMap<String, Long>.() -> Unit) {
+        edits++
         val before = folderSizes
         val (gone, sizes) = withContext(Dispatchers.IO) {
             (found.map { it.path } + selected + picked.keys).filterNot { File(it).exists() }.toSet() to HashMap(before).apply(shift)
@@ -398,7 +480,7 @@ class CleanerState(val volumes: List<Volume>, private val cacheDir: File) {
             trash.purge(entries).also { (n, bytes) -> ctx.history().add(History.PURGED, n, bytes, freed = true) }
         }
         refreshTrash()
-        toast = OpResult(n, entries.size - n, bytes, "xóa vĩnh viễn")
+        toast = OpResult(n, entries.size - n, bytes, Op.PURGE)
     }
 
     suspend fun restore(ctx: Context, e: Trash.Entry) {
@@ -411,7 +493,7 @@ class CleanerState(val volumes: List<Volume>, private val cacheDir: File) {
             }
         }
         refreshTrash()
-        toast = OpResult(if (back != null) 1 else 0, if (back != null) 0 else 1, e.size, "khôi phục", "Về ${folderLabel(back?.path ?: e.original)}")
+        toast = OpResult(if (back != null) 1 else 0, if (back != null) 0 else 1, e.size, Op.RESTORE, Msg("main_note_back", folderLabel(back?.path ?: e.original)))
     }
 }
 
@@ -450,7 +532,7 @@ private fun CleanerState.up(s: Screen): Screen = when {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun App(resumes: Int) {
+fun App(resumes: Int, cleanSafe: Boolean = false, cleanSafeDone: () -> Unit = {}) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     val state = remember { CleanerState(storageVolumes(ctx), ctx.cacheDir) }
@@ -462,6 +544,7 @@ fun App(resumes: Int) {
     var viewing by remember { mutableStateOf<Item?>(null) }
     var viewingFromFolders by remember { mutableStateOf(false) } // folder-map files toggle state.picked, not state.selected
     var update by remember { mutableStateOf<Update?>(null) }
+    var compressJob by remember { mutableStateOf<Job?>(null) }
     // One scroll position per screen (each folder too), kept here so Back returns to the same place.
     val lists = remember { mutableMapOf<Screen, LazyListState>() }
     fun listOf(s: Screen) = lists.getOrPut(s) { LazyListState() }
@@ -469,13 +552,23 @@ fun App(resumes: Int) {
     LaunchedEffect(Unit) {
         update = withContext(Dispatchers.IO) {
             File(ctx.cacheDir, "updates").deleteRecursively() // leftovers from an installed or abandoned update
-            Updater.check(BuildConfig.VERSION_NAME)
+            if (BuildConfig.SELF_UPDATE) Updater.check(BuildConfig.VERSION_NAME) else null
         }
     }
     LaunchedEffect(allFiles) {
         if (!allFiles) return@LaunchedEffect
         state.purgeOldTrash(ctx)
-        if (state.found.isEmpty()) state.scan()
+        if (state.found.isEmpty()) {
+            state.loadCached()
+            state.scan(ctx)
+        }
+    }
+    LaunchedEffect(cleanSafe, allFiles) {
+        if (!cleanSafe || !allFiles) return@LaunchedEffect
+        // Wait for a finished scan, not just "not scanning": at launch the scan has not started yet.
+        while (state.scanning || state.scans == 0) delay(200)
+        cleanSafeDone()
+        state.found.filter { it.verdict.safety == Safety.SAFE }.takeIf { it.isNotEmpty() }?.let { pending = it }
     }
     BackHandler(enabled = screen != Screen.Home) { screen = state.up(screen) }
 
@@ -504,15 +597,15 @@ fun App(resumes: Int) {
                                 listOf(s),
                                 open = { screen = it },
                                 cleanSafe = { pending = state.found.filter { it.verdict.safety == Safety.SAFE } },
-                                rescan = { scope.launch { state.scan() } },
+                                rescan = { scope.launch { state.scan(ctx) } },
                             )
                             Screen.Apps -> AppsScreen(resumes, listOf(s), back = { screen = Screen.Home })
                             Screen.Settings -> SettingsScreen(
                                 state, listOf(s), back = { screen = Screen.Home },
-                                rescan = { scope.launch { while (state.scanning) delay(200); state.scan() } }, // app-level scope: outlives the screen
+                                rescan = { scope.launch { while (state.scanning) delay(200); state.scan(ctx) } }, // app-level scope: outlives the screen
                                 openHistory = { screen = Screen.History(Screen.Settings) },
                             )
-                            Screen.Trash -> TrashScreen(state, listOf(s), back = { screen = Screen.Home }, history = { screen = Screen.History(Screen.Trash) })
+                            Screen.Trash -> TrashScreen(state, listOf(s), scope, back = { screen = Screen.Home }, history = { screen = Screen.History(Screen.Trash) })
                             is Screen.History -> HistoryScreen(back = { screen = state.up(s) })
                             is Screen.Folder -> FolderScreen(
                                 state, s.path, listOf(s),
@@ -540,6 +633,11 @@ fun App(resumes: Int) {
                 details = null // the sheet is its own window and would sit above the viewer
                 viewingFromFolders = false
                 viewing = it
+            }, onCompress = {
+                details = null
+                compressJob = scope.launch {
+                    try { state.compress(ctx, item) } finally { compressJob = null }
+                }
             }) { state.toggle(item.path) }
         }
     }
@@ -558,14 +656,21 @@ fun App(resumes: Int) {
     AnimatedVisibility(state.clip != null, enter = slideInVertically { it / 3 } + fadeIn(), exit = slideOutVertically { it / 3 } + fadeOut()) {
         lastClip?.let { c -> DestinationPicker(state, c) { dest -> scope.launch { state.paste(ctx, dest) } } }
     }
-    state.progress?.let { (label, fraction) -> ProgressOverlay(label, fraction) }
+    state.progress?.let { (label, fraction) -> ProgressOverlay(label, fraction, compressJob?.let { j -> { j.cancel() } }) }
     DeleteToast(state.toast) { state.toast = null }
+    }
+    state.compressed?.let { r ->
+        CompressedDialog(r, trashOriginal = {
+            state.compressed = null
+            scope.launch { state.toast = state.deletePicked(ctx, listOf(r.original)) } // always the trash, never for good
+        }) { state.compressed = null }
     }
 
     pending?.let { items ->
         ConfirmDelete(
             items,
             toTrash = items.any { it.verdict.safety == Safety.CHECK },
+            safeForever = true,
             onDismiss = { pending = null },
             onConfirm = { permanent ->
                 pending = null
@@ -578,7 +683,7 @@ fun App(resumes: Int) {
         val folders = items.count { File(it.path).isDirectory }
         ConfirmDelete(
             items,
-            note = if (folders > 0) "Gồm ${plural(folders, "thư mục")} và mọi thứ bên trong." else null,
+            note = if (folders > 0) pluralStringResource(R.plurals.main_confirm_includes_folders, folders, folders) else null,
             toTrash = true,
             onDismiss = { pendingPicked = null },
             onConfirm = { permanent ->
@@ -589,8 +694,17 @@ fun App(resumes: Int) {
     }
 }
 
-/** Outcome of one delete / move / copy, shown by [DeleteToast]. [verb] completes "Đã … N mục". */
-data class OpResult(val done: Int, val skipped: Int, val bytes: Long, val verb: String = "xóa", val note: String = "Đã giải phóng dung lượng")
+/** What an [OpResult] did: its plural "Done N items", failure line and progress line. */
+enum class Op(@PluralsRes val done: Int, @StringRes val failed: Int, @StringRes val busy: Int = 0) {
+    DELETE(R.plurals.main_done_delete, R.string.main_failed_delete),
+    PURGE(R.plurals.main_done_purge, R.string.main_failed_purge),
+    MOVE(R.plurals.main_done_move, R.string.main_failed_move, R.string.main_progress_move),
+    COPY(R.plurals.main_done_copy, R.string.main_failed_copy, R.string.main_progress_copy),
+    RESTORE(R.plurals.main_done_restore, R.string.main_failed_restore),
+}
+
+/** Outcome of one delete / move / copy, shown by [DeleteToast]. */
+data class OpResult(val done: Int, val skipped: Int, val bytes: Long, val op: Op = Op.DELETE, val note: Msg = Msg("main_note_freed"))
 
 /** Card that slides up after a delete: pop-in check, count, space freed; red when nothing was deleted. */
 @Composable
@@ -630,21 +744,23 @@ fun BoxScope.DeleteToast(result: OpResult?, dismiss: () -> Unit) {
                         .clip(CircleShape).background(Color.White),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Icon(if (ok) Icons.Filled.Check else Icons.Filled.Close, null, Modifier.size(26.dp), tint = bg)
+                    // Lottie: a sweep and sparkles for space freed, a drawn check for move / copy / restore.
+                    if (ok) key(r) { LottieAnim(if (r.op == Op.DELETE || r.op == Op.PURGE) R.raw.anim_clean else R.raw.anim_done, Modifier.fillMaxSize()) }
+                    else Icon(Icons.Filled.Close, null, Modifier.size(26.dp), tint = bg)
                 }
                 Spacer(Modifier.width(14.dp))
                 Column(Modifier.weight(1f)) {
                     Text(
-                        if (ok) "Đã ${r.verb} ${plural(r.done, "mục")}" else "Không ${r.verb} được",
+                        if (ok) pluralStringResource(r.op.done, r.done, r.done) else stringResource(r.op.failed),
                         style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold,
                     )
                     Text(
-                        if (ok) r.note else "File đã thay đổi, được bảo vệ hoặc không đủ chỗ",
+                        if (ok) r.note.text() else stringResource(R.string.main_failed_why),
                         style = MaterialTheme.typography.bodySmall, color = Color.White.copy(alpha = 0.85f),
                     )
                     if (ok && r.skipped > 0) {
                         Text(
-                            "Bỏ qua ${plural(r.skipped, "mục")} (đã thay đổi hoặc được bảo vệ)",
+                            pluralStringResource(R.plurals.main_skipped, r.skipped, r.skipped),
                             style = MaterialTheme.typography.bodySmall, color = Color(0xFFFFE0A3), fontWeight = FontWeight.SemiBold,
                         )
                     }
@@ -664,7 +780,7 @@ fun BoxScope.DeleteToast(result: OpResult?, dismiss: () -> Unit) {
  * once; the card only appears if the work takes longer than a blink.
  */
 @Composable
-fun BoxScope.ProgressOverlay(label: String, fraction: Float) {
+fun BoxScope.ProgressOverlay(label: String, fraction: Float, onCancel: (() -> Unit)? = null) {
     var visible by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { delay(400); visible = true }
     val shown by animateFloatAsState(fraction, label = "progress")
@@ -675,9 +791,10 @@ fun BoxScope.ProgressOverlay(label: String, fraction: Float) {
                     Column(Modifier.padding(24.dp)) {
                         Text(label, style = MaterialTheme.typography.titleLarge)
                         Spacer(Modifier.height(16.dp))
-                        LinearProgressIndicator(progress = { shown }, modifier = Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(50)), drawStopIndicator = {})
+                        LinearWavyProgressIndicator(progress = { shown }, modifier = Modifier.fillMaxWidth(), stopSize = 0.dp)
                         Spacer(Modifier.height(8.dp))
                         Text("${(shown * 100).toInt()}%", style = MaterialTheme.typography.bodySmall)
+                        onCancel?.let { TextButton(onClick = it, modifier = Modifier.align(Alignment.End)) { Text(stringResource(R.string.common_cancel)) } }
                     }
                 }
             }
@@ -685,26 +802,37 @@ fun BoxScope.ProgressOverlay(label: String, fraction: Float) {
     }
 }
 
-/** [toTrash]: the batch goes to Purge's trash unless the user ticks "delete for good"; [onConfirm] gets that tick. */
+/**
+ * [toTrash]: the batch goes to Purge's trash unless the user ticks "delete for good"; [onConfirm] gets that tick.
+ * [safeForever]: *Safe to clean* items in the batch skip the trash (rule-listed deletes), so the text splits the sizes.
+ */
 @Composable
-fun ConfirmDelete(items: List<Item>, note: String? = null, toTrash: Boolean = false, onDismiss: () -> Unit, onConfirm: (permanent: Boolean) -> Unit) {
+fun ConfirmDelete(items: List<Item>, note: String? = null, toTrash: Boolean = false, safeForever: Boolean = false, onDismiss: () -> Unit, onConfirm: (permanent: Boolean) -> Unit) {
     val ctx = LocalContext.current
     var permanent by remember { mutableStateOf(false) }
     val trashing = toTrash && !permanent
     AlertDialog(
         onDismissRequest = onDismiss,
         icon = { Icon(if (trashing) Icons.Outlined.Delete else Icons.Outlined.DeleteForever, contentDescription = null, tint = MaterialTheme.colorScheme.error) },
-        title = { Text("Xóa ${plural(items.size, "mục")}?") },
+        title = { Text(pluralStringResource(R.plurals.main_confirm_title, items.size, items.size)) },
         text = {
             Column {
                 val bytes = ctx.fmt(items.sumOf { it.size })
-                Text(if (trashing) "$bytes sẽ vào thùng rác." else "Sẽ giải phóng $bytes.", style = MaterialTheme.typography.bodyLarge)
+                val (safe, check) = if (safeForever) items.partition { it.verdict.safety == Safety.SAFE } else emptyList<Item>() to items
+                Text(
+                    when {
+                        !trashing -> stringResource(R.string.main_confirm_free, bytes)
+                        safe.isEmpty() -> stringResource(R.string.main_confirm_to_trash, bytes)
+                        else -> stringResource(R.string.main_confirm_mixed, ctx.fmt(safe.sumOf { it.size }), ctx.fmt(check.sumOf { it.size }))
+                    },
+                    style = MaterialTheme.typography.bodyLarge,
+                )
                 Spacer(Modifier.height(4.dp))
                 Text(
                     when {
-                        trashing -> "Giữ ${Trash.KEEP_DAYS} ngày, khôi phục được trong Thùng rác. Sau đó tự xóa hẳn và giải phóng dung lượng."
-                        toTrash -> "Xóa vĩnh viễn, không khôi phục được."
-                        else -> "Xóa vĩnh viễn. Android không có thùng rác cho các file này."
+                        trashing -> stringResource(R.string.main_confirm_kept, Trash.KEEP_DAYS)
+                        toTrash -> stringResource(R.string.main_confirm_forever)
+                        else -> stringResource(R.string.main_confirm_rules)
                     },
                     color = if (trashing) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.error,
                     style = MaterialTheme.typography.bodySmall,
@@ -716,7 +844,7 @@ fun ConfirmDelete(items: List<Item>, note: String? = null, toTrash: Boolean = fa
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Checkbox(permanent, onCheckedChange = null, modifier = Modifier.padding(8.dp))
-                    Text("Xóa vĩnh viễn, không vào thùng rác", style = MaterialTheme.typography.bodyMedium)
+                    Text(stringResource(R.string.main_confirm_checkbox), style = MaterialTheme.typography.bodyMedium)
                 }
                 Spacer(Modifier.height(12.dp))
                 items.take(6).forEach {
@@ -724,20 +852,20 @@ fun ConfirmDelete(items: List<Item>, note: String? = null, toTrash: Boolean = fa
                         FileThumb(it, 28.dp)
                         Spacer(Modifier.width(10.dp))
                         Text(File(it.path).name, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                        Text(if (it.size == 0L && File(it.path).isDirectory) "Trống" else ctx.fmt(it.size), style = MaterialTheme.typography.bodySmall)
+                        Text(if (it.size == 0L && File(it.path).isDirectory) stringResource(R.string.main_empty) else ctx.fmt(it.size), style = MaterialTheme.typography.bodySmall)
                     }
                 }
                 if (items.size > 6) {
-                    Text("…và ${items.size - 6} mục khác", style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 4.dp))
+                    Text(pluralStringResource(R.plurals.main_more_items, items.size - 6, items.size - 6), style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 4.dp))
                 }
             }
         },
         confirmButton = {
-            Button(onClick = { onConfirm(permanent) }, colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)) {
-                Text("Xóa")
+            Button(shapes = ButtonDefaults.shapes(), onClick = { onConfirm(permanent) }, colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)) {
+                Text(stringResource(R.string.common_delete))
             }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Hủy") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.common_cancel)) } },
     )
 }
 
@@ -745,7 +873,7 @@ private sealed interface UpdateStep {
     data object Offer : UpdateStep
     data class Downloading(val progress: Float) : UpdateStep
     data class Ready(val apk: File) : UpdateStep
-    data class Failed(val message: String) : UpdateStep
+    data class Failed(val message: Msg) : UpdateStep
 }
 
 private const val APK_MIME = "application/vnd.android.package-archive"
@@ -756,8 +884,8 @@ private suspend fun fetchUpdate(ctx: Context, u: Update, onProgress: (Float) -> 
     val apk = File(dir, "purge-${u.version}.apk")
     Updater.download(u.apkUrl, apk, onProgress)
     val info = ctx.packageManager.getPackageArchiveInfo(apk.path, 0)
-    check(info?.packageName == ctx.packageName) { "file tải về không phải bản cập nhật của Purge" }
-    check(Updater.isNewer(info?.versionName ?: "0", BuildConfig.VERSION_NAME)) { "the file is not newer than this version" }
+    if (info?.packageName != ctx.packageName) throw MsgException(Msg("main_update_not_purge"))
+    if (!Updater.isNewer(info?.versionName ?: "0", BuildConfig.VERSION_NAME)) throw MsgException(Msg("main_update_not_newer"))
     apk
 }
 
@@ -776,7 +904,7 @@ fun UpdateBanner(u: Update, resumes: Int, dismiss: () -> Unit) {
 
     fun install(apk: File) {
         if (ctx.packageManager.canRequestPackageInstalls()) {
-            runCatching { launchInstaller(ctx, apk) }.onFailure { step = UpdateStep.Failed("máy không có trình cài đặt") }
+            runCatching { launchInstaller(ctx, apk) }.onFailure { step = UpdateStep.Failed(Msg("main_update_no_installer")) }
         } else {
             // Once per phone: Android asks the user to allow installs from Purge.
             awaitingPermission = true
@@ -789,7 +917,7 @@ fun UpdateBanner(u: Update, resumes: Int, dismiss: () -> Unit) {
             step = UpdateStep.Downloading(0f)
             val apk = runCatching { fetchUpdate(ctx, u) { p -> step = UpdateStep.Downloading(p) } }
                 .getOrElse {
-                    step = UpdateStep.Failed(it.message ?: "tải về thất bại")
+                    step = UpdateStep.Failed(it.msgOr(Msg("main_update_failed_generic")))
                     return@launch
                 }
             step = UpdateStep.Ready(apk)
@@ -819,29 +947,29 @@ fun UpdateBanner(u: Update, resumes: Int, dismiss: () -> Unit) {
                 Spacer(Modifier.width(12.dp))
                 when (s) {
                     UpdateStep.Offer -> {
-                        Text("Đã có phiên bản ${u.version}", Modifier.weight(1f), color = onColor, style = MaterialTheme.typography.bodyMedium)
-                        TextButton(onClick = dismiss) { Text("Để sau") }
-                        Button(onClick = ::start) { Text("Cập nhật") }
+                        Text(stringResource(R.string.main_update_offer, u.version), Modifier.weight(1f), color = onColor, style = MaterialTheme.typography.bodyMedium)
+                        TextButton(onClick = dismiss) { Text(stringResource(R.string.main_update_later)) }
+                        Button(shapes = ButtonDefaults.shapes(), onClick = ::start) { Text(stringResource(R.string.main_update_now)) }
                     }
                     is UpdateStep.Downloading -> Column(Modifier.weight(1f).padding(end = 8.dp)) {
                         val p by animateFloatAsState(s.progress, label = "download")
-                        Text("Đang tải ${u.version}… ${(p * 100).toInt()}%", color = onColor, style = MaterialTheme.typography.bodyMedium)
+                        Text(stringResource(R.string.main_update_downloading, u.version, (p * 100).toInt()), color = onColor, style = MaterialTheme.typography.bodyMedium)
                         Spacer(Modifier.height(6.dp))
-                        LinearProgressIndicator(progress = { p }, modifier = Modifier.fillMaxWidth(), drawStopIndicator = {})
+                        LinearWavyProgressIndicator(progress = { p }, modifier = Modifier.fillMaxWidth(), stopSize = 0.dp)
                     }
                     is UpdateStep.Ready -> {
                         Text(
-                            if (awaitingPermission) "Cho phép Purge cài ứng dụng, rồi quay lại" else "Phiên bản ${u.version} đã sẵn sàng",
+                            if (awaitingPermission) stringResource(R.string.main_update_allow) else stringResource(R.string.main_update_ready, u.version),
                             Modifier.weight(1f), color = onColor, style = MaterialTheme.typography.bodyMedium,
                         )
-                        Button(onClick = { install(s.apk) }) { Text("Cài đặt") }
+                        Button(shapes = ButtonDefaults.shapes(), onClick = { install(s.apk) }) { Text(stringResource(R.string.main_update_install)) }
                     }
                     is UpdateStep.Failed -> {
-                        Text("Cập nhật thất bại: ${s.message}", Modifier.weight(1f), color = onColor, style = MaterialTheme.typography.bodyMedium)
+                        Text(stringResource(R.string.main_update_failed, s.message.text()), Modifier.weight(1f), color = onColor, style = MaterialTheme.typography.bodyMedium)
                         TextButton(onClick = {
                             runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(u.apkUrl))) }
-                        }) { Text("Trình duyệt") }
-                        Button(onClick = ::start) { Text("Thử lại") }
+                        }) { Text(stringResource(R.string.main_update_browser)) }
+                        Button(shapes = ButtonDefaults.shapes(), onClick = ::start) { Text(stringResource(R.string.main_update_retry)) }
                     }
                 }
             }
@@ -865,26 +993,27 @@ fun PermissionScreen() {
         }
         Spacer(Modifier.height(24.dp))
         Text(
-            "Cho phép truy cập file", style = MaterialTheme.typography.headlineSmall,
+            stringResource(R.string.main_perm_title), style = MaterialTheme.typography.headlineSmall,
             fontWeight = FontWeight.Bold, textAlign = TextAlign.Center,
         )
         Spacer(Modifier.height(8.dp))
         Text(
-            "Purge cần quyền \u201cTruy cập mọi tệp\u201d để tìm file rác, file lớn và file trùng.",
+            stringResource(R.string.main_perm_body),
             style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         Spacer(Modifier.height(28.dp))
-        Bullet(Icons.Outlined.Search, "Quét mọi thư mục trên máy, kể cả thẻ nhớ và thư mục ẩn")
-        Bullet(Icons.Outlined.Shield, "Không bao giờ mở Android/data, Android/obb (dữ liệu riêng của app khác)")
-        Bullet(Icons.Outlined.TaskAlt, "Không xóa gì cho tới khi bạn xem lại và xác nhận")
+        Bullet(Icons.Outlined.Search, stringResource(R.string.main_perm_b1))
+        Bullet(Icons.Outlined.Shield, stringResource(R.string.main_perm_b2))
+        Bullet(Icons.Outlined.TaskAlt, stringResource(R.string.main_perm_b3))
         Spacer(Modifier.height(32.dp))
         Button(
+            shapes = ButtonDefaults.shapes(),
             onClick = {
                 ctx.startActivity(Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:${ctx.packageName}")))
             },
             modifier = Modifier.fillMaxWidth().height(52.dp),
-        ) { Text("Cấp quyền") }
+        ) { Text(stringResource(R.string.main_perm_grant)) }
     }
 }
 

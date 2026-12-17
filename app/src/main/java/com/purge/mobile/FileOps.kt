@@ -14,6 +14,9 @@ class FileOps(private val roots: List<File>) {
         return roots.firstOrNull { p == it.canonicalPath || p.startsWith(it.canonicalPath + "/") }
     }
 
+    /** [f]'s path inside its volume, as Rules expects it ("DCIM/Camera"). */
+    private fun rel(f: File, root: File) = f.canonicalPath.removePrefix(root.canonicalPath).trimStart('/')
+
     private fun isDir(f: File) = Files.isDirectory(f.toPath(), LinkOption.NOFOLLOW_LINKS)
 
     /** A folder things can be put into: inside a storage volume and reachable by the scanner. */
@@ -38,12 +41,12 @@ class FileOps(private val roots: List<File>) {
         return f
     }
 
-    /** Null when [name] is usable as a file name, else why not (shown to the user). */
-    fun nameProblem(name: String): String? = when {
-        name.isBlank() -> "Tên không được để trống"
-        name == "." || name == ".." -> "Tên không hợp lệ"
-        '/' in name || '\u0000' in name -> "Tên không được chứa dấu /"
-        name.toByteArray().size > 255 -> "Tên quá dài"
+    /** Null when [name] is usable as a file name, else why not (shown to the user). Failures of [rename] and [newFolder] are [MsgException]s. */
+    fun nameProblem(name: String): Msg? = when {
+        name.isBlank() -> Msg("err_name_empty")
+        name == "." || name == ".." -> Msg("err_name_invalid")
+        '/' in name || '\u0000' in name -> Msg("err_name_slash")
+        name.toByteArray().size > 255 -> Msg("err_name_long")
         else -> null
     }
 
@@ -78,6 +81,7 @@ class FileOps(private val roots: List<File>) {
             if (!ok) continue
             val size = sizeOf(src)
             val target = freeName(dest, src.name)
+            if (!Rules.canEnter(rel(target, rootOf(dest) ?: continue))) continue // e.g. a folder named .PurgeTrash into a volume root
             val success = if (move && src.renameTo(target)) {
                 copied += size
                 progress(copied, total)
@@ -127,25 +131,28 @@ class FileOps(private val roots: List<File>) {
     /** Renames [f] in place. Returns the new file, or an error to show. */
     fun rename(f: File, newName: String): Result<File> {
         val name = newName.trim()
-        nameProblem(name)?.let { return Result.failure(IllegalArgumentException(it)) }
-        val root = rootOf(f) ?: return Result.failure(IllegalArgumentException("Không đổi tên được mục này"))
-        if (!Rules.canPick(root, f)) return Result.failure(IllegalArgumentException("Mục này được bảo vệ"))
+        nameProblem(name)?.let { return Result.failure(MsgException(it)) }
+        val root = rootOf(f) ?: return Result.failure(MsgException(Msg("err_rename_item")))
+        if (!Rules.canPick(root, f)) return Result.failure(MsgException(Msg("err_protected")))
         val target = File(f.parentFile, name)
         if (target.name == f.name) return Result.success(f)
-        // Same name in another case is allowed: on case-insensitive storage it is the file itself.
-        if (target.exists() && !target.name.equals(f.name, ignoreCase = true)) {
-            return Result.failure(IllegalArgumentException("Đã có mục tên này"))
+        if (!Rules.canEnter(rel(target, root))) return Result.failure(MsgException(Msg("err_name_unusable")))
+        // Another case of the same name is fine only when storage is case-insensitive and it is this very file.
+        if (Files.exists(target.toPath(), LinkOption.NOFOLLOW_LINKS) && !Files.isSameFile(target.toPath(), f.toPath())) {
+            return Result.failure(MsgException(Msg("err_name_taken")))
         }
-        return if (f.renameTo(target)) Result.success(target) else Result.failure(IllegalStateException("Không đổi tên được"))
+        return if (f.renameTo(target)) Result.success(target) else Result.failure(MsgException(Msg("err_rename_failed")))
     }
 
     /** Creates folder [name] in [parent]. Returns it, or an error to show. */
     fun newFolder(parent: File, name: String): Result<File> {
         val n = name.trim()
-        nameProblem(n)?.let { return Result.failure(IllegalArgumentException(it)) }
-        if (!canReceive(parent)) return Result.failure(IllegalArgumentException("Không tạo được thư mục ở đây"))
+        nameProblem(n)?.let { return Result.failure(MsgException(it)) }
+        if (!canReceive(parent)) return Result.failure(MsgException(Msg("err_mkdir_here")))
         val dir = File(parent, n)
-        if (dir.exists()) return Result.failure(IllegalArgumentException("Đã có mục tên này"))
-        return if (dir.mkdir()) Result.success(dir) else Result.failure(IllegalStateException("Không tạo được thư mục"))
+        val root = rootOf(dir) ?: return Result.failure(MsgException(Msg("err_mkdir_here")))
+        if (!Rules.canEnter(rel(dir, root))) return Result.failure(MsgException(Msg("err_name_unusable")))
+        if (dir.exists()) return Result.failure(MsgException(Msg("err_name_taken")))
+        return if (dir.mkdir()) Result.success(dir) else Result.failure(MsgException(Msg("err_mkdir_failed")))
     }
 }

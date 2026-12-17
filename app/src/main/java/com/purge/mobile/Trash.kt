@@ -37,12 +37,23 @@ class Trash(private val roots: List<File>, private val now: () -> Long = System:
         }
     }
 
-    /** Write-then-rename so a crash never leaves half an index. */
-    private fun write(root: File, entries: List<Entry>) {
+    private fun line(e: Entry) = "${e.id}\t${e.deletedAt}\t${e.size}\t${if (e.isDir) 1 else 0}\t${e.original}\n"
+
+    /** Write-then-rename so a crash never leaves half an index. False when the disk refused (full, read-only). */
+    private fun write(root: File, entries: List<Entry>): Boolean = runCatching {
         val tmp = File(dirOf(root), "$INDEX.tmp")
-        tmp.writeText(entries.joinToString("") { "${it.id}\t${it.deletedAt}\t${it.size}\t${if (it.isDir) 1 else 0}\t${it.original}\n" })
+        tmp.writeText(entries.joinToString("") { line(it) })
         tmp.renameTo(File(dirOf(root), INDEX))
-    }
+    }.getOrDefault(false)
+
+    /** One line added without rewriting the index, so trashing thousands of files stays linear. */
+    private fun append(root: File, e: Entry): Boolean = runCatching {
+        val index = File(dirOf(root), INDEX)
+        // A torn last line from a crash must not swallow this one.
+        val torn = index.length() > 0 && index.readBytes().last() != '\n'.code.toByte()
+        index.appendText((if (torn) "\n" else "") + line(e))
+        true
+    }.getOrDefault(false)
 
     /** The index without [id] and without entries whose item is gone. */
     private fun others(root: File, id: String?) = read(root).filter { it.id != id && exists(it.file) }
@@ -55,7 +66,7 @@ class Trash(private val roots: List<File>, private val now: () -> Long = System:
     @Synchronized
     fun put(f: File): Entry? {
         val root = rootOf(f.path) ?: return null
-        if ('\n' in f.path) return null // the index holds one item per line
+        if ('\n' in f.path || '\r' in f.path) return null // the index holds one item per line
         val dir = dirOf(root)
         if (!dir.isDirectory && !dir.mkdirs()) return null
         runCatching { File(dir, ".nomedia").createNewFile() } // keeps trashed photos out of the gallery
@@ -66,7 +77,7 @@ class Trash(private val roots: List<File>, private val now: () -> Long = System:
         val box = File(dir, id)
         val e = Entry(id, f.path, t, ops.sizeOf(f), Files.isDirectory(f.toPath(), LinkOption.NOFOLLOW_LINKS), File(box, f.name))
         // Index first: a crash right after leaves an entry with no file (ignored), never a trashed file nobody knows of.
-        write(root, others(root, null) + e)
+        if (!append(root, e)) return null // no index line, no move: the item stays where it was
         if (box.mkdir() && f.renameTo(e.file)) return e
         box.delete()
         write(root, others(root, id))
@@ -91,6 +102,8 @@ class Trash(private val roots: List<File>, private val now: () -> Long = System:
     @Synchronized
     fun deleteForever(e: Entry): Boolean {
         val root = rootOf(e.original) ?: return false
+        // Only what the index still holds: a stale row (purged twice, id reused) must not count or delete anything.
+        if (read(root).none { it.id == e.id && it.original == e.original } || !exists(e.file)) return false
         if (!ops.deleteTree(File(dirOf(root), e.id))) return false
         write(root, others(root, e.id))
         return true

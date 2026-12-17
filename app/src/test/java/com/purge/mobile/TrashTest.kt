@@ -106,4 +106,36 @@ class TrashTest {
         assertEquals(500L, list.filter { it.freed }.sumOf { it.bytes })
         f.parentFile!!.deleteRecursively()
     }
+
+    @Test
+    fun reviewFixes() {
+        val root = Files.createTempDirectory("rv").toFile()
+        val trash = Trash(listOf(root))
+        // A name with \r is refused, never moved into the trash where the index could not find it.
+        val cr = File(root, "a\rb.txt").apply { writeText("x") }
+        assertNull(trash.put(cr))
+        assertTrue(cr.exists())
+        // Purging the same entry twice counts once.
+        val e = trash.put(File(root, "p.txt").apply { writeText("12345") })!!
+        assertEquals(1 to 5L, trash.purge(listOf(e)))
+        assertEquals(0 to 0L, trash.purge(listOf(e)))
+        // Nobody can make their own .PurgeTrash, by rename or new folder.
+        val ops = FileOps(listOf(root))
+        val stuff = File(root, "Stuff").apply { mkdirs() }
+        assertTrue(ops.rename(stuff, Trash.DIR).isFailure)
+        assertTrue(stuff.exists())
+        File(root, Trash.DIR).deleteRecursively()
+        assertTrue(ops.newFolder(root, Trash.DIR).isFailure)
+        // A folder holding an excluded folder cannot be picked (delete, move, rename).
+        Rules.excluded = setOf("Stuff/Private")
+        try {
+            File(stuff, "Private/secret.jpg").apply { parentFile!!.mkdirs(); writeText("x") }
+            assertFalse(Rules.canPick(root, stuff))
+            assertEquals(0 to 0L, Scanner(root).deletePicked(listOf(stuff.path)))
+            assertTrue(File(stuff, "Private/secret.jpg").exists())
+        } finally {
+            Rules.excluded = emptySet()
+        }
+        root.deleteRecursively()
+    }
 }

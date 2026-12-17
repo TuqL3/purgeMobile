@@ -1,0 +1,379 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+
+    <!-- ===== core ===== -->
+    <!-- Shared by several screens -->
+    <string name="common_cancel">Cancel</string>
+    <string name="common_delete">Delete</string>
+    <string name="common_close">Close</string>
+    <string name="common_back">Back</string>
+    <string name="common_delete_forever">Delete forever</string>
+    <string name="common_trash">Trash</string>
+    <string name="common_apps">Apps</string>
+    <string name="common_all_folders">All folders</string>
+    <string name="common_settings">Settings</string>
+    <plurals name="n_items">
+        <item quantity="one">%d item</item>
+        <item quantity="other">%d items</item>
+    </plurals>
+    <plurals name="n_folders">
+        <item quantity="one">%d folder</item>
+        <item quantity="other">%d folders</item>
+    </plurals>
+    <string name="storage_internal">Internal storage</string>
+    <plurals name="n_volumes">
+        <item quantity="one">%d storage</item>
+        <item quantity="other">%d storages</item>
+    </plurals>
+    <plurals name="n_apps">
+        <item quantity="one">%d app</item>
+        <item quantity="other">%d apps</item>
+    </plurals>
+
+    <!-- Categories and safety (keys are enum names) -->
+    <string name="cat_JUNK">Junk files</string>
+    <string name="cat_EMPTY_FOLDERS">Empty folders</string>
+    <string name="cat_TRASH">Gallery trash</string>
+    <string name="cat_APKS">APK files</string>
+    <string name="cat_OLD_DOWNLOADS">Old downloads</string>
+    <string name="cat_DUPLICATES">Duplicate files</string>
+    <string name="cat_LARGE">Large files</string>
+    <string name="cat_MESSAGING">Chat photos and videos</string>
+    <string name="cat_SCREENSHOTS">Old screenshots</string>
+    <string name="cat_SIMILAR">Similar photos</string>
+    <string name="cat_BLURRY">Blurry photos</string>
+    <string name="cat_JUNK_blurb">Thumbnail cache, unfinished downloads, temp files and logs.</string>
+    <string name="cat_EMPTY_FOLDERS_blurb">Folders with nothing in them, usually left behind by removed apps.</string>
+    <string name="cat_TRASH_blurb">Photos and videos deleted in the gallery. Android removes them for good after 30 days.</string>
+    <string name="cat_APKS_blurb">Installer files. Deleting one does not uninstall the app.</string>
+    <string name="cat_OLD_DOWNLOADS_blurb">Files in Download untouched for over 90 days.</string>
+    <string name="cat_DUPLICATES_blurb">Identical copies, including in WhatsApp and Telegram. One copy is always kept.</string>
+    <string name="cat_LARGE_blurb">Your files over 50 MB, such as videos and archives.</string>
+    <string name="cat_MESSAGING_blurb">WhatsApp, Telegram and Zalo photos and videos received or sent over 30 days ago. Usually still in the chat.</string>
+    <string name="cat_SIMILAR_blurb">Photos taken in a row that look almost the same. The largest in each group is always kept.</string>
+    <string name="cat_SCREENSHOTS_blurb">Screenshots over 30 days old, usually needed only once.</string>
+    <string name="cat_BLURRY_blurb">Blurry or nearly one-colour photos (taken by mistake in a pocket). Review before deleting.</string>
+    <string name="safety_SAFE">Safe to clean</string>
+    <string name="safety_CHECK">Review first</string>
+    <string name="safety_SAFE_explain">Will be recreated or is no longer used. No personal data is lost.</string>
+    <string name="safety_CHECK_explain">These are your files. Tap to preview before deleting. Deleted files stay in the trash for %1$d days.</string>
+
+    <!-- Why a file is listed (Verdict.reason) -->
+    <string name="reason_hidden_folder">In an app\'s hidden folder; the app may still need it</string>
+    <string name="reason_thumbs">Thumbnail cache; will be recreated</string>
+    <string name="reason_pending">Unfinished save left behind by an app</string>
+    <string name="reason_gallery_trash">In the gallery trash; Android deletes it after 30 days</string>
+    <string name="reason_temp">Unfinished download or temp file, untouched for over 1 day</string>
+    <string name="reason_log">Log file, untouched for over 1 day</string>
+    <string name="reason_apk">App installer; deleting it does not uninstall the app</string>
+    <string name="reason_chat_received">%1$s · received %2$d days ago</string>
+    <string name="reason_chat_sent">%1$s · sent %2$d days ago</string>
+    <string name="reason_screenshot">Taken %1$d days ago</string>
+    <string name="reason_old_download">Downloaded over %1$d days ago</string>
+    <string name="reason_large">Personal file over %1$d MB</string>
+    <string name="reason_empty_folder">Empty folder</string>
+    <string name="reason_duplicate">Identical to %1$s, which is kept</string>
+    <string name="reason_similar">Looks like %1$s, which is kept</string>
+    <string name="reason_blur_flat">Almost one colour, possibly taken by mistake</string>
+    <string name="reason_blur_soft">Blurry, out of focus</string>
+    <string name="unused_days">Unused for %1$d days</string>
+    <string name="unused_over">Unused for over %1$d days</string>
+
+    <!-- History kinds (stored by key) -->
+    <string name="history_deleted">Deleted forever</string>
+    <string name="history_trashed">Moved to trash</string>
+    <string name="history_purged">Deleted from trash</string>
+    <string name="history_auto_purged">Trash emptied automatically after %1$d days</string>
+
+    <!-- File operation errors (FileOps) -->
+    <string name="err_name_empty">Name cannot be empty</string>
+    <string name="err_name_invalid">Invalid name</string>
+    <string name="err_name_slash">Name cannot contain /</string>
+    <string name="err_name_long">Name is too long</string>
+    <string name="err_rename_item">This item cannot be renamed</string>
+    <string name="err_protected">This item is protected</string>
+    <string name="err_name_unusable">This name cannot be used</string>
+    <string name="err_name_taken">An item with this name already exists</string>
+    <string name="err_rename_failed">Could not rename</string>
+    <string name="err_mkdir_here">Cannot create a folder here</string>
+    <string name="err_mkdir_failed">Could not create the folder</string>
+
+    <string name="err_video_generic">This device could not process the video</string>
+
+    <!-- Reminder notification, widget, quick-settings tile -->
+    <string name="reminder_channel">Cleaning reminder</string>
+    <string name="reminder_low_space">Storage almost full: %1$s left</string>
+    <string name="reminder_stale">It has been %1$d days since you last cleaned</string>
+    <string name="widget_free">%1$s free · %2$d%%</string>
+    <string name="widget_clean">Clean</string>
+
+    <!-- ===== screens ===== -->
+    <string name="screens_just_now">just now</string>
+    <string name="screens_pill_safe">Safe</string>
+    <string name="screens_pill_check">Review</string>
+    <string name="screens_updating">Updating…</string>
+    <string name="screens_tagline">Free up space safely</string>
+    <string name="screens_rescan">Scan again</string>
+    <string name="screens_by_group">Browse by group</string>
+    <string name="screens_all_folders_blurb">Every folder on the device and its size, including hidden folders.</string>
+    <string name="screens_trash_blurb">Deleted items stay here for %1$d days, can be restored, then are removed for good.</string>
+    <string name="screens_apps_blurb">See which apps take the most space, clear cache or uninstall.</string>
+    <string name="screens_privacy">Purge never opens Android/data or Android/obb, and deletes nothing until you confirm.</string>
+    <string name="screens_pct_used">used</string>
+    <string name="screens_storage">Storage</string>
+    <string name="screens_legend_used">Used</string>
+    <string name="screens_legend_review">To review</string>
+    <string name="screens_legend_free">Free</string>
+    <string name="screens_total">Total %1$s</string>
+    <string name="screens_scanning_storage">Scanning storage…</string>
+    <string name="screens_clean_safe">Clean safe items</string>
+    <string name="screens_freed">Freed</string>
+    <string name="screens_freed_note">All safe items cleaned. See the groups below to clean more.</string>
+    <string name="screens_tidy_title">Nothing to clean</string>
+    <string name="screens_tidy_note">Your device is tidy. Check the groups below for files you may not need.</string>
+    <string name="screens_sort_size">Largest</string>
+    <string name="screens_sort_date">Oldest</string>
+    <string name="screens_sort_name">Name</string>
+    <string name="screens_deselect_all">Deselect all</string>
+    <string name="screens_select_all">Select all</string>
+    <string name="screens_tap_hint">Tap a file to preview · tick to select</string>
+    <string name="screens_selected_count">%1$d selected</string>
+    <string name="screens_scanning">Scanning…</string>
+    <string name="screens_nothing">Nothing here</string>
+    <string name="screens_group_empty">This group has no files.</string>
+    <string name="screens_in_folder">in %1$s · %2$s</string>
+    <string name="screens_empty_size">Empty</string>
+    <string name="screens_d_folder">Folder</string>
+    <string name="screens_d_modified">Modified</string>
+    <string name="screens_d_type">Type</string>
+    <string name="screens_d_unknown">Unknown</string>
+    <string name="screens_d_app">App</string>
+    <string name="screens_d_installed">Installed</string>
+    <string name="screens_d_not_installed">No — this file is the only copy</string>
+    <string name="screens_d_same_version">Yes, same version. Safe to delete the installer</string>
+    <string name="screens_d_other_version">Yes, version %1$s</string>
+    <string name="screens_d_identical">Identical to</string>
+    <string name="screens_d_kept">Kept · %1$s</string>
+    <string name="screens_cd_view_original">View original</string>
+    <string name="screens_preview">Preview</string>
+    <string name="screens_open_with">Open with</string>
+    <string name="screens_btn_selected">Selected</string>
+    <string name="screens_btn_select_delete">Select to delete</string>
+    <string name="screens_no_app">No app can open this file</string>
+    <string name="screens_cache_cleared_size">Cleared %1$s of cache</string>
+    <string name="screens_cache_cleared">Cache cleared</string>
+    <string name="screens_usage_title">See how much space each app uses</string>
+    <string name="screens_usage_body">Grant usage access so Purge can read each app\'s size, data and cache. Nothing leaves your device.</string>
+    <string name="screens_usage_grant">Grant usage access</string>
+    <string name="screens_app_cache">App cache</string>
+    <string name="screens_cache_all_size">%1$s across all apps</string>
+    <string name="screens_cache_all">Clear the cache of all apps</string>
+    <string name="screens_cache_unsupported">This device cannot clear all caches at once</string>
+    <string name="screens_filter_all">All</string>
+    <string name="screens_filter_unused">Unused for a while</string>
+    <string name="screens_unused_need_access">Usage access is needed to know which apps are unused.</string>
+    <string name="screens_no_unused">No apps left unused for more than %1$d days.</string>
+    <string name="screens_app_breakdown">App %1$s · Data %2$s · Cache %3$s</string>
+    <string name="screens_clear_cache_hint">Storage → Clear cache</string>
+    <string name="screens_clear_cache">Clear %1$s cache</string>
+    <string name="screens_preinstalled">Preinstalled</string>
+    <string name="screens_cd_info">Info</string>
+    <string name="screens_cd_uninstall">Uninstall</string>
+    <plurals name="screens_files_checked">
+        <item quantity="one">%1$s file checked</item>
+        <item quantity="other">%1$s files checked</item>
+    </plurals>
+    <plurals name="screens_ready_detail">
+        <item quantity="one">%1$d item: cache, temp files and empty folders. No personal data.</item>
+        <item quantity="other">%1$d items: cache, temp files and empty folders. No personal data.</item>
+    </plurals>
+
+    <!-- ===== main ===== -->
+    <string name="main_scan_comparing">Comparing files to find duplicates</string>
+    <string name="main_scan_similar">Finding similar photos</string>
+    <string name="main_scan_blurry">Finding blurry photos</string>
+    <string name="main_err_not_writable">Cannot write to this folder</string>
+    <string name="main_progress_compress">Compressing video…</string>
+    <string name="main_progress_move">Moving…</string>
+    <string name="main_progress_copy">Copying…</string>
+
+    <string name="main_note_freed">Space freed</string>
+    <string name="main_note_trash">Kept in Trash for %1$d days, can be restored</string>
+    <string name="main_note_into">To %1$s · %2$s</string>
+    <string name="main_note_back">Back to %1$s</string>
+    <plurals name="main_done_delete"><item quantity="one">Deleted %d item</item><item quantity="other">Deleted %d items</item></plurals>
+    <plurals name="main_done_purge"><item quantity="one">Permanently deleted %d item</item><item quantity="other">Permanently deleted %d items</item></plurals>
+    <plurals name="main_done_move"><item quantity="one">Moved %d item</item><item quantity="other">Moved %d items</item></plurals>
+    <plurals name="main_done_copy"><item quantity="one">Copied %d item</item><item quantity="other">Copied %d items</item></plurals>
+    <plurals name="main_done_restore"><item quantity="one">Restored %d item</item><item quantity="other">Restored %d items</item></plurals>
+    <string name="main_failed_delete">Could not delete</string>
+    <string name="main_failed_purge">Could not delete permanently</string>
+    <string name="main_failed_move">Could not move</string>
+    <string name="main_failed_copy">Could not copy</string>
+    <string name="main_failed_restore">Could not restore</string>
+    <string name="main_failed_why">Files changed, are protected, or there is not enough space</string>
+    <plurals name="main_skipped"><item quantity="one">Skipped %d item (changed or protected)</item><item quantity="other">Skipped %d items (changed or protected)</item></plurals>
+
+    <plurals name="main_confirm_title"><item quantity="one">Delete %d item?</item><item quantity="other">Delete %d items?</item></plurals>
+    <plurals name="main_confirm_includes_folders"><item quantity="one">Includes %d folder and everything inside it.</item><item quantity="other">Includes %d folders and everything inside them.</item></plurals>
+    <plurals name="main_more_items"><item quantity="one">…and %d more item</item><item quantity="other">…and %d more items</item></plurals>
+    <string name="main_confirm_free">Will free %1$s.</string>
+    <string name="main_confirm_to_trash">%1$s will go to Trash.</string>
+    <string name="main_confirm_mixed">Frees %1$s of safe items now; %2$s goes to Trash.</string>
+    <string name="main_confirm_kept">Kept for %1$d days and can be restored from Trash. Then deleted for good and the space is freed.</string>
+    <string name="main_confirm_forever">Deleted permanently, cannot be restored.</string>
+    <string name="main_confirm_rules">Deleted for good, not sent to Trash: only junk files and empty folders, which apps recreate when needed.</string>
+    <string name="main_confirm_checkbox">Delete permanently, skip Trash</string>
+    <string name="main_empty">Empty</string>
+
+    <string name="main_update_offer">Version %1$s is available</string>
+    <string name="main_update_later">Later</string>
+    <string name="main_update_now">Update</string>
+    <string name="main_update_downloading">Downloading %1$s… %2$d%%</string>
+    <string name="main_update_allow">Allow Purge to install apps, then come back</string>
+    <string name="main_update_ready">Version %1$s is ready</string>
+    <string name="main_update_install">Install</string>
+    <string name="main_update_failed">Update failed: %1$s</string>
+    <string name="main_update_browser">Browser</string>
+    <string name="main_update_retry">Retry</string>
+    <string name="main_update_no_installer">this device has no package installer</string>
+    <string name="main_update_failed_generic">download failed</string>
+    <string name="main_update_not_purge">the downloaded file is not a Purge update</string>
+    <string name="main_update_not_newer">the downloaded file is not newer than this version</string>
+    <string name="main_update_http">Server returned error %1$d</string>
+    <string name="main_update_interrupted">Download was interrupted</string>
+    <string name="main_update_save">Could not save the update</string>
+
+    <string name="main_perm_title">Allow file access</string>
+    <string name="main_perm_body">Purge needs the “All files access” permission to find junk, large and duplicate files.</string>
+    <string name="main_perm_b1">Scans every folder on the device, including the SD card and hidden folders</string>
+    <string name="main_perm_b2">Never opens Android/data or Android/obb (other apps\' private data)</string>
+    <string name="main_perm_b3">Deletes nothing until you review and confirm</string>
+    <string name="main_perm_grant">Grant access</string>
+
+    <!-- ===== folders ===== -->
+    <string name="folders_sort_size">Largest</string>
+    <string name="folders_sort_name">Name</string>
+    <string name="folders_sort_newest">Newest</string>
+    <string name="folders_search">Search</string>
+    <string name="folders_search_close">Close search</string>
+    <string name="folders_search_in">Search files and folders in %1$s</string>
+    <string name="folders_new_folder">New folder</string>
+    <string name="folders_new_folder_default">New folder</string>
+    <string name="folders_hint">Every folder, hidden ones included, largest first. Tap to open, tick to select for deletion. System folders (DCIM, Download…) are protected; Android locks Android/data and Android/obb.</string>
+    <string name="folders_type_to_search">Type a name to search.</string>
+    <string name="folders_not_found">Nothing found.</string>
+    <string name="folders_empty">This folder is empty.</string>
+    <string name="folders_locked_toast">Android does not let apps open this folder</string>
+    <string name="folders_rename">Rename</string>
+    <string name="folders_save">Save</string>
+    <string name="folders_selected">%1$d selected</string>
+    <string name="folders_move">Move</string>
+    <string name="folders_copy">Copy</string>
+    <plurals name="folders_move_title">
+        <item quantity="one">Move %d item to…</item>
+        <item quantity="other">Move %d items to…</item>
+    </plurals>
+    <plurals name="folders_copy_title">
+        <item quantity="one">Copy %d item to…</item>
+        <item quantity="other">Copy %d items to…</item>
+    </plurals>
+    <string name="folders_move_here">Move here</string>
+    <string name="folders_copy_here">Copy here</string>
+    <string name="folders_up">Up one level</string>
+    <string name="folders_pick_storage">Choose storage</string>
+    <string name="folders_no_subfolders">No subfolders. Tap New folder, or choose this folder.</string>
+    <string name="folders_picked">Being moved or copied</string>
+    <string name="folders_locked">Locked by Android</string>
+    <string name="folders_hint_pick">Choose a storage or folder</string>
+    <string name="folders_hint_itself">A folder cannot go into itself</string>
+    <string name="folders_hint_same">The items are already in this folder</string>
+    <string name="folders_hint_cannot">Cannot put items in this folder</string>
+    <string name="folders_hidden">Hidden</string>
+    <string name="folders_protected">Protected</string>
+
+    <string name="viewer_empty_folder">Empty folder</string>
+    <string name="viewer_no_app">No app can open this file</string>
+    <string name="viewer_open_with">Open with another app</string>
+    <string name="viewer_selected">Selected for deletion</string>
+    <string name="viewer_select">Select for deletion</string>
+    <string name="viewer_err_image">Cannot show this image</string>
+    <string name="viewer_pause">Pause</string>
+    <string name="viewer_play">Play</string>
+    <string name="viewer_err_video">Cannot play this video</string>
+    <string name="viewer_err_audio">Cannot play this audio file</string>
+    <string name="viewer_page">Page %1$d</string>
+    <plurals name="viewer_pages">
+        <item quantity="one">%d page</item>
+        <item quantity="other">%d pages</item>
+    </plurals>
+    <string name="viewer_err_pdf">Cannot open this PDF</string>
+    <string name="viewer_truncated">Showing only the first %1$d thousand characters</string>
+    <string name="viewer_empty_file">(empty file)</string>
+    <string name="viewer_err_text">Cannot read this file</string>
+    <string name="viewer_no_preview">This file type cannot be previewed</string>
+    <string name="viewer_unknown_type">Unknown type</string>
+
+    <!-- ===== trash ===== -->
+    <!-- Trash and history screens -->
+    <string name="trash_info">Items you delete stay here for %1$d days, then are deleted for good. Space is only freed when an item leaves the trash.</string>
+    <string name="trash_history">Cleanup history</string>
+    <string name="trash_empty_all">Empty trash</string>
+    <string name="trash_is_empty">The trash is empty.</string>
+    <string name="trash_empty_all_q">Empty the trash?</string>
+    <string name="trash_delete_q">Delete %1$s forever?</string>
+    <string name="trash_free_warning">This frees %1$s. It can\'t be undone.</string>
+    <string name="trash_from">from %1$s</string>
+    <string name="trash_deleted_ago">deleted %1$s</string>
+    <string name="trash_restore">Restore</string>
+    <string name="trash_freed_total">Total space freed</string>
+    <string name="trash_freed_note">Items sent to the trash count once they are deleted for good.</string>
+    <string name="trash_no_history">No cleanups yet.</string>
+    <plurals name="trash_times">
+        <item quantity="one">%d cleanup</item>
+        <item quantity="other">%d cleanups</item>
+    </plurals>
+
+    <!-- Settings -->
+    <string name="settings_notify_needed">Allow notifications to get cleanup reminders</string>
+    <string name="settings_excluded">Excluded folders</string>
+    <string name="settings_excluded_note">Purge does not scan or touch these folders.</string>
+    <string name="settings_unexclude">Stop excluding %1$s</string>
+    <string name="settings_add_folder">Add folder</string>
+    <string name="settings_reminder">Cleanup reminder</string>
+    <string name="settings_reminder_switch">Remind me to clean up</string>
+    <string name="settings_reminder_note" formatted="false">Notifies you when internal storage is below 10% or it has been 7 days since the last cleanup. At most one notification a day.</string>
+    <string name="settings_history_view">View cleanup history</string>
+    <string name="settings_crashes">Crash reports</string>
+    <plurals name="settings_crashes_n">
+        <item quantity="one">%d crash recorded</item>
+        <item quantity="other">%d crashes recorded</item>
+    </plurals>
+    <string name="settings_crashes_none">No crashes recorded</string>
+    <string name="settings_crashes_note">The log stays on this phone. You choose the app to send it with; Purge sends nothing by itself.</string>
+    <string name="settings_crash_subject">Purge %1$s crash report</string>
+    <string name="settings_crash_send">Send crash report</string>
+    <string name="settings_version">Version %1$s</string>
+    <string name="settings_choose_folder">Choose folder</string>
+    <string name="settings_no_subfolders">No subfolders</string>
+    <string name="settings_exclude_this">Exclude this folder</string>
+
+    <!-- Video compression -->
+    <string name="video_compress">Compress video</string>
+    <string name="video_estimating">Estimating…</string>
+    <string name="video_estimate">About %1$s, ~%2$d%% smaller · %3$dp</string>
+    <string name="video_done_title">Video compressed</string>
+    <string name="video_fail_title">Could not compress</string>
+    <string name="video_reduced">%1$d%% smaller · %2$s</string>
+    <string name="video_original_kept">The original is untouched. Move it to the trash: kept for %1$d days, can be restored.</string>
+    <string name="video_trash_original">Move original to trash</string>
+    <string name="video_keep_both">Keep both</string>
+    <string name="video_err_no_video">No video track found in this file</string>
+    <string name="video_err_read">Can\'t read this video</string>
+    <string name="video_err_small">The video is already small; compressing won\'t save much</string>
+    <string name="video_err_dir">Can\'t write to this folder</string>
+    <string name="video_err_space">Not enough free space to compress</string>
+    <string name="video_err_save">Couldn\'t save the compressed file</string>
+    <string name="video_err_compress">This phone can\'t compress this video</string>
+    <string name="video_err_decode">This phone can\'t decode %1$s</string>
+</resources>

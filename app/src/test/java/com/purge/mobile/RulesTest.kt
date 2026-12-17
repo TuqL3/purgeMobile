@@ -90,7 +90,7 @@ class RulesTest {
         assertTrue(found.none { "Android" in it.path })
 
         // The kept copy is in the same batch, so the duplicate must survive.
-        val keptItem = Item(original.path, original.length(), 0, Verdict(Category.LARGE, Safety.CHECK, ""))
+        val keptItem = Item(original.path, original.length(), 0, Verdict(Category.LARGE, Safety.CHECK, Msg("x")))
         scanner.delete(listOf(dup, keptItem))
         assertFalse(original.exists())
         assertTrue(copy.exists())

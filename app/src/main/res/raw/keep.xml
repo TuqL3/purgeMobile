@@ -1,0 +1,3 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Msg.text looks strings and plurals up by name at runtime, so the resource shrinker must keep them all. -->
+<resources xmlns:tools="http://schemas.android.com/tools" tools:keep="@string/*,@plurals/*" />

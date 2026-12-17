@@ -1,6 +1,8 @@
 package com.purge.mobile
 
 import android.graphics.Bitmap
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.platform.LocalView
 import androidx.core.view.WindowCompat
 import android.graphics.ImageDecoder
@@ -43,7 +45,7 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.OpenInNew
 import androidx.compose.material.icons.outlined.VisibilityOff
-import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
@@ -160,14 +162,14 @@ fun FileViewer(item: Item, selected: Boolean, selectable: Boolean, toggle: () ->
                 Modifier.fillMaxWidth().background(Color.Black.copy(alpha = 0.55f)).statusBarsPadding().padding(horizontal = 4.dp, vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                IconButton(onClick = onClose) { Icon(Icons.Filled.Close, "Đóng", tint = Color.White) }
+                IconButton(onClick = onClose) { Icon(Icons.Filled.Close, stringResource(R.string.common_close), tint = Color.White) }
                 Column(Modifier.weight(1f)) {
                     Text(displayName(f.name), color = Color.White, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(if (f.isDirectory) "Thư mục rỗng" else ctx.fmt(item.size), color = Color.White.copy(alpha = 0.7f), style = MaterialTheme.typography.bodySmall)
+                    Text(if (f.isDirectory) stringResource(R.string.viewer_empty_folder) else ctx.fmt(item.size), color = Color.White.copy(alpha = 0.7f), style = MaterialTheme.typography.bodySmall)
                 }
                 if (!f.isDirectory) {
-                    IconButton(onClick = { if (!openFile(ctx, item.path)) android.widget.Toast.makeText(ctx, "Không có app nào mở được file này", android.widget.Toast.LENGTH_SHORT).show() }) {
-                        Icon(Icons.Outlined.OpenInNew, "Mở bằng app khác", tint = Color.White)
+                    IconButton(onClick = { if (!openFile(ctx, item.path)) android.widget.Toast.makeText(ctx, ctx.getString(R.string.viewer_no_app), android.widget.Toast.LENGTH_SHORT).show() }) {
+                        Icon(Icons.Outlined.OpenInNew, stringResource(R.string.viewer_open_with), tint = Color.White)
                     }
                 }
                 // Decide while looking: select or unselect for deletion from here (listed files only).
@@ -177,13 +179,13 @@ fun FileViewer(item: Item, selected: Boolean, selectable: Boolean, toggle: () ->
                         containerColor = if (selected) Safety.SAFE.color() else Color.White.copy(alpha = 0.15f),
                         contentColor = Color.White,
                     ),
-                ) { Icon(if (selected) Icons.Filled.CheckCircle else Icons.Outlined.Delete, if (selected) "Đã chọn để xóa" else "Chọn để xóa") }
+                ) { Icon(if (selected) Icons.Filled.CheckCircle else Icons.Outlined.Delete, stringResource(if (selected) R.string.viewer_selected else R.string.viewer_select)) }
             }
     }
 }
 
 @Composable
-private fun Loading() = Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator(color = Color.White) }
+private fun Loading() = Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { LoadingIndicator(color = Color.White) }
 
 @Composable
 private fun CannotShow(message: String) = Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
@@ -232,7 +234,7 @@ private fun ImageViewer(path: String) {
                         .graphicsLayer { scaleX = shown; scaleY = shown; translationX = offset.x; translationY = offset.y },
                 )
             },
-            onFailure = { CannotShow("Không hiển thị được ảnh này") },
+            onFailure = { CannotShow(stringResource(R.string.viewer_err_image)) },
         )
     }
 }
@@ -259,7 +261,7 @@ private fun PlayerControls(isPlaying: () -> Boolean, position: () -> Int, durati
     }
     Row(Modifier.fillMaxWidth().background(Color.Black.copy(alpha = 0.55f)).padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         IconButton(onClick = onPlayPause) {
-            Icon(if (playing) Icons.Filled.Pause else Icons.Filled.PlayArrow, if (playing) "Tạm dừng" else "Phát", tint = Color.White)
+            Icon(if (playing) Icons.Filled.Pause else Icons.Filled.PlayArrow, stringResource(if (playing) R.string.viewer_pause else R.string.viewer_play), tint = Color.White)
         }
         Text(time(pos), color = Color.White, style = MaterialTheme.typography.labelMedium)
         Slider(
@@ -282,7 +284,7 @@ private fun VideoViewer(path: String) {
     var duration by remember { mutableIntStateOf(0) }
     var failed by remember { mutableStateOf(false) }
     if (failed) {
-        CannotShow("Không phát được video này")
+        CannotShow(stringResource(R.string.viewer_err_video))
         return
     }
     Box(Modifier.fillMaxSize()) {
@@ -339,7 +341,7 @@ private fun AudioViewer(item: Item) {
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
         LargePreview(item, Modifier.padding(32.dp).fillMaxWidth().aspectRatio(1f))
         if (failed) {
-            Text("Không phát được file âm thanh này", color = Color.White.copy(alpha = 0.8f))
+            Text(stringResource(R.string.viewer_err_audio), color = Color.White.copy(alpha = 0.8f))
         } else {
             PlayerControls(
                 // MediaPlayer throws if asked before it is prepared.
@@ -399,18 +401,18 @@ private fun PdfViewer(path: String) {
                             val page by produceState<ImageBitmap?>(null, i) { value = runCatching { d.render(i, widthPx) }.getOrNull() }
                             val p = page
                             if (p != null) {
-                                Image(p, "Trang ${i + 1}", Modifier.fillMaxWidth().clip(RoundedCornerShape(6.dp)), contentScale = ContentScale.FillWidth)
+                                Image(p, stringResource(R.string.viewer_page, i + 1), Modifier.fillMaxWidth().clip(RoundedCornerShape(6.dp)), contentScale = ContentScale.FillWidth)
                             } else {
                                 Box(Modifier.fillMaxWidth().aspectRatio(0.707f).clip(RoundedCornerShape(6.dp)).background(Color.White.copy(alpha = 0.08f)), contentAlignment = Alignment.Center) {
-                                    CircularProgressIndicator(color = Color.White)
+                                    LoadingIndicator(color = Color.White)
                                 }
                             }
                         }
-                        item { Text("${d.pageCount} trang", color = Color.White.copy(alpha = 0.6f), modifier = Modifier.fillMaxWidth().padding(8.dp)) }
+                        item { Text(pluralStringResource(R.plurals.viewer_pages, d.pageCount, d.pageCount), color = Color.White.copy(alpha = 0.6f), modifier = Modifier.fillMaxWidth().padding(8.dp)) }
                     }
                 }
             },
-            onFailure = { CannotShow("Không mở được PDF này") },
+            onFailure = { CannotShow(stringResource(R.string.viewer_err_pdf)) },
         )
     }
 }
@@ -429,17 +431,17 @@ private fun TextViewer(path: String) {
         else -> r.fold(
             onSuccess = { (body, cut) ->
                 Column(Modifier.fillMaxSize().background(Color(0xFF111614))) {
-                    if (cut) Text("Chỉ hiện ${TEXT_LIMIT / 1000} nghìn ký tự đầu", color = Color.White.copy(alpha = 0.6f), style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(12.dp))
+                    if (cut) Text(stringResource(R.string.viewer_truncated, TEXT_LIMIT / 1000), color = Color.White.copy(alpha = 0.6f), style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(12.dp))
                     SelectionContainer {
                         Text(
-                            body.ifEmpty { "(file rỗng)" },
+                            body.ifEmpty { stringResource(R.string.viewer_empty_file) },
                             color = Color(0xFFDEE4E1), fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall,
                             modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).horizontalScroll(rememberScrollState()).padding(12.dp),
                         )
                     }
                 }
             },
-            onFailure = { CannotShow("Không đọc được file này") },
+            onFailure = { CannotShow(stringResource(R.string.viewer_err_text)) },
         )
     }
 }
@@ -450,15 +452,15 @@ private fun NoPreview(item: Item) {
     Column(Modifier.fillMaxSize().padding(32.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
         LargePreview(item, Modifier.size(160.dp))
         Spacer(Modifier.height(20.dp))
-        Text("Loại file này không xem trước được", color = Color.White, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+        Text(stringResource(R.string.viewer_no_preview), color = Color.White, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
         Spacer(Modifier.height(6.dp))
-        Text(mimeOf(item.path) ?: "Không rõ loại", color = Color.White.copy(alpha = 0.6f), style = MaterialTheme.typography.bodySmall)
+        Text(mimeOf(item.path) ?: stringResource(R.string.viewer_unknown_type), color = Color.White.copy(alpha = 0.6f), style = MaterialTheme.typography.bodySmall)
         if (!File(item.path).isDirectory) {
             Spacer(Modifier.height(20.dp))
             FilledTonalButton(onClick = { openFile(ctx, item.path) }) {
                 Icon(Icons.Outlined.OpenInNew, null, Modifier.size(18.dp))
                 Spacer(Modifier.width(8.dp))
-                Text("Mở bằng app khác")
+                Text(stringResource(R.string.viewer_open_with))
             }
         }
     }

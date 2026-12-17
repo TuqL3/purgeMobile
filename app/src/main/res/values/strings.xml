@@ -1,0 +1,370 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+
+    <!-- ===== core ===== -->
+    <string name="app_name" translatable="false">Purge</string>
+
+    <!-- Shared by several screens -->
+    <string name="common_cancel">Hủy</string>
+    <string name="common_delete">Xóa</string>
+    <string name="common_close">Đóng</string>
+    <string name="common_back">Quay lại</string>
+    <string name="common_delete_forever">Xóa vĩnh viễn</string>
+    <string name="common_trash">Thùng rác</string>
+    <string name="common_apps">Ứng dụng</string>
+    <string name="common_all_folders">Tất cả thư mục</string>
+    <string name="common_settings">Cài đặt</string>
+    <plurals name="n_items">
+        <item quantity="other">%d mục</item>
+    </plurals>
+    <plurals name="n_folders">
+        <item quantity="other">%d thư mục</item>
+    </plurals>
+    <string name="storage_internal">Bộ nhớ trong</string>
+    <plurals name="n_volumes">
+        <item quantity="other">%d bộ nhớ</item>
+    </plurals>
+    <plurals name="n_apps">
+        <item quantity="other">%d ứng dụng</item>
+    </plurals>
+
+    <!-- Categories and safety (keys are enum names) -->
+    <string name="cat_JUNK">File rác</string>
+    <string name="cat_EMPTY_FOLDERS">Thư mục rỗng</string>
+    <string name="cat_TRASH">Thùng rác ảnh</string>
+    <string name="cat_APKS">File APK</string>
+    <string name="cat_OLD_DOWNLOADS">Tải về cũ</string>
+    <string name="cat_DUPLICATES">File trùng</string>
+    <string name="cat_LARGE">File lớn</string>
+    <string name="cat_MESSAGING">Ảnh/video nhắn tin</string>
+    <string name="cat_SCREENSHOTS">Ảnh chụp màn hình cũ</string>
+    <string name="cat_SIMILAR">Ảnh gần giống nhau</string>
+    <string name="cat_BLURRY">Ảnh bị mờ</string>
+    <string name="cat_JUNK_blurb">Cache ảnh thu nhỏ, file tải dở, file tạm và file log.</string>
+    <string name="cat_EMPTY_FOLDERS_blurb">Thư mục không chứa gì, thường do app đã gỡ để lại.</string>
+    <string name="cat_TRASH_blurb">Ảnh và video đã xóa trong thư viện. Android tự xóa hẳn sau 30 ngày.</string>
+    <string name="cat_APKS_blurb">File cài đặt. Xóa file này không gỡ app.</string>
+    <string name="cat_OLD_DOWNLOADS_blurb">File trong Download không đụng tới hơn 90 ngày.</string>
+    <string name="cat_DUPLICATES_blurb">Bản sao giống hệt nhau, kể cả trong WhatsApp và Telegram. Luôn giữ lại một bản.</string>
+    <string name="cat_LARGE_blurb">File của bạn trên 50 MB, như video và file nén.</string>
+    <string name="cat_MESSAGING_blurb">Ảnh, video WhatsApp, Telegram, Zalo đã nhận hoặc gửi hơn 30 ngày. Thường vẫn còn trong cuộc trò chuyện.</string>
+    <string name="cat_SIMILAR_blurb">Ảnh chụp liên tiếp gần giống nhau. Luôn giữ lại tấm lớn nhất trong mỗi nhóm.</string>
+    <string name="cat_SCREENSHOTS_blurb">Ảnh chụp màn hình hơn 30 ngày trước, thường chỉ cần xem một lần.</string>
+    <string name="cat_BLURRY_blurb">Ảnh nhòe, mất nét hoặc gần như một màu (chụp nhầm trong túi). Hãy xem lại trước khi xóa.</string>
+    <string name="safety_SAFE">Dọn an toàn</string>
+    <string name="safety_CHECK">Cần xem</string>
+    <string name="safety_SAFE_explain">Sẽ tự tạo lại hoặc không còn dùng. Không mất dữ liệu cá nhân.</string>
+    <string name="safety_CHECK_explain">Đây là file của bạn. Chạm để xem trước khi xóa. File xóa nằm trong thùng rác %1$d ngày.</string>
+
+    <!-- Why a file is listed (Verdict.reason) -->
+    <string name="reason_hidden_folder">Nằm trong thư mục ẩn của app; app có thể vẫn cần</string>
+    <string name="reason_thumbs">Cache ảnh thu nhỏ; sẽ tự tạo lại</string>
+    <string name="reason_pending">File lưu dở mà app bỏ lại</string>
+    <string name="reason_gallery_trash">Trong thùng rác thư viện; Android tự xóa sau 30 ngày</string>
+    <string name="reason_temp">File tải dở hoặc file tạm, không đụng tới hơn 1 ngày</string>
+    <string name="reason_log">File log, không đụng tới hơn 1 ngày</string>
+    <string name="reason_apk">File cài app; xóa không gỡ app</string>
+    <string name="reason_chat_received">%1$s · nhận %2$d ngày trước</string>
+    <string name="reason_chat_sent">%1$s · gửi %2$d ngày trước</string>
+    <string name="reason_screenshot">Chụp %1$d ngày trước</string>
+    <string name="reason_old_download">Tải về hơn %1$d ngày trước</string>
+    <string name="reason_large">File cá nhân trên %1$d MB</string>
+    <string name="reason_empty_folder">Thư mục rỗng</string>
+    <string name="reason_duplicate">Giống hệt %1$s, bản đó được giữ lại</string>
+    <string name="reason_similar">Gần giống %1$s, ảnh đó được giữ lại</string>
+    <string name="reason_blur_flat">Gần như một màu, có thể chụp nhầm</string>
+    <string name="reason_blur_soft">Ảnh bị nhòe, mất nét</string>
+    <string name="unused_days">Không dùng %1$d ngày</string>
+    <string name="unused_over">Không dùng hơn %1$d ngày</string>
+
+    <!-- History kinds (stored by key) -->
+    <string name="history_deleted">Xóa vĩnh viễn</string>
+    <string name="history_trashed">Chuyển vào thùng rác</string>
+    <string name="history_purged">Xóa khỏi thùng rác</string>
+    <string name="history_auto_purged">Thùng rác tự dọn sau %1$d ngày</string>
+
+    <!-- File operation errors (FileOps) -->
+    <string name="err_name_empty">Tên không được để trống</string>
+    <string name="err_name_invalid">Tên không hợp lệ</string>
+    <string name="err_name_slash">Tên không được chứa dấu /</string>
+    <string name="err_name_long">Tên quá dài</string>
+    <string name="err_rename_item">Không đổi tên được mục này</string>
+    <string name="err_protected">Mục này được bảo vệ</string>
+    <string name="err_name_unusable">Không dùng được tên này</string>
+    <string name="err_name_taken">Đã có mục tên này</string>
+    <string name="err_rename_failed">Không đổi tên được</string>
+    <string name="err_mkdir_here">Không tạo được thư mục ở đây</string>
+    <string name="err_mkdir_failed">Không tạo được thư mục</string>
+
+    <string name="err_video_generic">Máy không xử lý được video này</string>
+
+    <!-- Reminder notification, widget, quick-settings tile -->
+    <string name="reminder_channel">Nhắc dọn dẹp</string>
+    <string name="reminder_low_space">Bộ nhớ sắp đầy: còn %1$s</string>
+    <string name="reminder_stale">Đã %1$d ngày chưa dọn dẹp</string>
+    <string name="widget_free">Còn trống %1$s · %2$d%%</string>
+    <string name="widget_clean">Dọn dẹp</string>
+
+    <!-- ===== screens ===== -->
+    <string name="screens_just_now">vừa xong</string>
+    <string name="screens_pill_safe">An toàn</string>
+    <string name="screens_pill_check">Cần xem</string>
+    <string name="screens_updating">Đang cập nhật…</string>
+    <string name="screens_tagline">Giải phóng dung lượng an toàn</string>
+    <string name="screens_rescan">Quét lại</string>
+    <string name="screens_by_group">Xem theo nhóm</string>
+    <string name="screens_all_folders_blurb">Mọi thư mục trên máy và dung lượng của chúng, kể cả thư mục ẩn.</string>
+    <string name="screens_trash_blurb">Mục đã xóa nằm đây %1$d ngày, khôi phục được, rồi tự xóa hẳn.</string>
+    <string name="screens_apps_blurb">Xem app nào tốn chỗ nhất, xóa cache hoặc gỡ cài đặt.</string>
+    <string name="screens_privacy">Purge không bao giờ mở Android/data, Android/obb, và không xóa gì cho tới khi bạn xác nhận.</string>
+    <string name="screens_pct_used">đã dùng</string>
+    <string name="screens_storage">Bộ nhớ</string>
+    <string name="screens_legend_used">Đã dùng</string>
+    <string name="screens_legend_review">Cần xem lại</string>
+    <string name="screens_legend_free">Còn trống</string>
+    <string name="screens_total">Tổng %1$s</string>
+    <string name="screens_scanning_storage">Đang quét bộ nhớ…</string>
+    <string name="screens_clean_safe">Dọn mục an toàn</string>
+    <string name="screens_freed">Đã giải phóng</string>
+    <string name="screens_freed_note">Đã dọn hết mục an toàn. Xem các nhóm bên dưới để dọn thêm.</string>
+    <string name="screens_tidy_title">Không có gì cần dọn</string>
+    <string name="screens_tidy_note">Máy đã gọn. Xem các nhóm bên dưới để tìm file có thể không cần.</string>
+    <string name="screens_sort_size">Lớn nhất</string>
+    <string name="screens_sort_date">Cũ nhất</string>
+    <string name="screens_sort_name">Tên</string>
+    <string name="screens_deselect_all">Bỏ chọn</string>
+    <string name="screens_select_all">Chọn hết</string>
+    <string name="screens_tap_hint">Chạm file để xem trước · tick để chọn</string>
+    <string name="screens_selected_count">Đã chọn %1$d</string>
+    <string name="screens_scanning">Đang quét…</string>
+    <string name="screens_nothing">Không có gì</string>
+    <string name="screens_group_empty">Nhóm này không có file nào.</string>
+    <string name="screens_in_folder">trong %1$s · %2$s</string>
+    <string name="screens_empty_size">Trống</string>
+    <string name="screens_d_folder">Thư mục</string>
+    <string name="screens_d_modified">Sửa lúc</string>
+    <string name="screens_d_type">Loại</string>
+    <string name="screens_d_unknown">Không rõ</string>
+    <string name="screens_d_app">Ứng dụng</string>
+    <string name="screens_d_installed">Đã cài</string>
+    <string name="screens_d_not_installed">Chưa — file này là bản duy nhất</string>
+    <string name="screens_d_same_version">Có, cùng phiên bản. Xóa file cài đặt được</string>
+    <string name="screens_d_other_version">Có, phiên bản %1$s</string>
+    <string name="screens_d_identical">Giống hệt</string>
+    <string name="screens_d_kept">Được giữ · %1$s</string>
+    <string name="screens_cd_view_original">Xem bản gốc</string>
+    <string name="screens_preview">Xem trước</string>
+    <string name="screens_open_with">Mở bằng</string>
+    <string name="screens_btn_selected">Đã chọn</string>
+    <string name="screens_btn_select_delete">Chọn để xóa</string>
+    <string name="screens_no_app">Không có app nào mở được file này</string>
+    <string name="screens_cache_cleared_size">Đã xóa %1$s cache</string>
+    <string name="screens_cache_cleared">Đã xóa cache</string>
+    <string name="screens_usage_title">Xem mỗi app dùng bao nhiêu dung lượng</string>
+    <string name="screens_usage_body">Cấp quyền truy cập dữ liệu sử dụng để Purge đọc dung lượng app, dữ liệu và cache. Không gì rời khỏi máy.</string>
+    <string name="screens_usage_grant">Cấp quyền truy cập sử dụng</string>
+    <string name="screens_app_cache">Cache ứng dụng</string>
+    <string name="screens_cache_all_size">%1$s trên mọi app</string>
+    <string name="screens_cache_all">Dọn cache của mọi app</string>
+    <string name="screens_cache_unsupported">Máy này không hỗ trợ xóa toàn bộ cache</string>
+    <string name="screens_filter_all">Tất cả</string>
+    <string name="screens_filter_unused">Lâu không dùng</string>
+    <string name="screens_unused_need_access">Cần cấp quyền truy cập sử dụng để biết app nào lâu không dùng.</string>
+    <string name="screens_no_unused">Không có app nào bỏ không quá %1$d ngày.</string>
+    <string name="screens_app_breakdown">App %1$s · Dữ liệu %2$s · Cache %3$s</string>
+    <string name="screens_clear_cache_hint">Bộ nhớ → Xóa bộ nhớ đệm</string>
+    <string name="screens_clear_cache">Xóa cache %1$s</string>
+    <string name="screens_preinstalled">Cài sẵn</string>
+    <string name="screens_cd_info">Thông tin</string>
+    <string name="screens_cd_uninstall">Gỡ cài đặt</string>
+    <plurals name="screens_files_checked">
+        <item quantity="other">Đã kiểm tra %1$s file</item>
+    </plurals>
+    <plurals name="screens_ready_detail">
+        <item quantity="other">%1$d mục: cache, file tạm và thư mục rỗng. Không có dữ liệu cá nhân.</item>
+    </plurals>
+
+    <!-- ===== main ===== -->
+    <string name="main_scan_comparing">Đang so sánh tìm file trùng</string>
+    <string name="main_scan_similar">Đang tìm ảnh gần giống</string>
+    <string name="main_scan_blurry">Đang tìm ảnh mờ</string>
+    <string name="main_err_not_writable">Không ghi được vào thư mục này</string>
+    <string name="main_progress_compress">Đang nén video…</string>
+    <string name="main_progress_move">Đang di chuyển…</string>
+    <string name="main_progress_copy">Đang sao chép…</string>
+
+    <string name="main_note_freed">Đã giải phóng dung lượng</string>
+    <string name="main_note_trash">Giữ trong thùng rác %1$d ngày, khôi phục được</string>
+    <string name="main_note_into">Vào %1$s · %2$s</string>
+    <string name="main_note_back">Về %1$s</string>
+    <plurals name="main_done_delete"><item quantity="other">Đã xóa %d mục</item></plurals>
+    <plurals name="main_done_purge"><item quantity="other">Đã xóa vĩnh viễn %d mục</item></plurals>
+    <plurals name="main_done_move"><item quantity="other">Đã di chuyển %d mục</item></plurals>
+    <plurals name="main_done_copy"><item quantity="other">Đã sao chép %d mục</item></plurals>
+    <plurals name="main_done_restore"><item quantity="other">Đã khôi phục %d mục</item></plurals>
+    <string name="main_failed_delete">Không xóa được</string>
+    <string name="main_failed_purge">Không xóa vĩnh viễn được</string>
+    <string name="main_failed_move">Không di chuyển được</string>
+    <string name="main_failed_copy">Không sao chép được</string>
+    <string name="main_failed_restore">Không khôi phục được</string>
+    <string name="main_failed_why">File đã thay đổi, được bảo vệ hoặc không đủ chỗ</string>
+    <plurals name="main_skipped"><item quantity="other">Bỏ qua %d mục (đã thay đổi hoặc được bảo vệ)</item></plurals>
+
+    <plurals name="main_confirm_title"><item quantity="other">Xóa %d mục?</item></plurals>
+    <plurals name="main_confirm_includes_folders"><item quantity="other">Gồm %d thư mục và mọi thứ bên trong.</item></plurals>
+    <plurals name="main_more_items"><item quantity="other">…và %d mục khác</item></plurals>
+    <string name="main_confirm_free">Sẽ giải phóng %1$s.</string>
+    <string name="main_confirm_to_trash">%1$s sẽ vào thùng rác.</string>
+    <string name="main_confirm_mixed">Giải phóng ngay %1$s mục an toàn; %2$s vào thùng rác.</string>
+    <string name="main_confirm_kept">Giữ %1$d ngày, khôi phục được trong Thùng rác. Sau đó tự xóa hẳn và giải phóng dung lượng.</string>
+    <string name="main_confirm_forever">Xóa vĩnh viễn, không khôi phục được.</string>
+    <string name="main_confirm_rules">Xóa hẳn, không vào thùng rác: chỉ là file rác và thư mục rỗng, app tự tạo lại khi cần.</string>
+    <string name="main_confirm_checkbox">Xóa vĩnh viễn, không vào thùng rác</string>
+    <string name="main_empty">Trống</string>
+
+    <string name="main_update_offer">Đã có phiên bản %1$s</string>
+    <string name="main_update_later">Để sau</string>
+    <string name="main_update_now">Cập nhật</string>
+    <string name="main_update_downloading">Đang tải %1$s… %2$d%%</string>
+    <string name="main_update_allow">Cho phép Purge cài ứng dụng, rồi quay lại</string>
+    <string name="main_update_ready">Phiên bản %1$s đã sẵn sàng</string>
+    <string name="main_update_install">Cài đặt</string>
+    <string name="main_update_failed">Cập nhật thất bại: %1$s</string>
+    <string name="main_update_browser">Trình duyệt</string>
+    <string name="main_update_retry">Thử lại</string>
+    <string name="main_update_no_installer">máy không có trình cài đặt</string>
+    <string name="main_update_failed_generic">tải về thất bại</string>
+    <string name="main_update_not_purge">file tải về không phải bản cập nhật của Purge</string>
+    <string name="main_update_not_newer">file tải về không mới hơn phiên bản đang dùng</string>
+    <string name="main_update_http">Máy chủ trả lỗi %1$d</string>
+    <string name="main_update_interrupted">Tải bị ngắt giữa chừng</string>
+    <string name="main_update_save">Không lưu được bản cập nhật</string>
+
+    <string name="main_perm_title">Cho phép truy cập file</string>
+    <string name="main_perm_body">Purge cần quyền “Truy cập mọi tệp” để tìm file rác, file lớn và file trùng.</string>
+    <string name="main_perm_b1">Quét mọi thư mục trên máy, kể cả thẻ nhớ và thư mục ẩn</string>
+    <string name="main_perm_b2">Không bao giờ mở Android/data, Android/obb (dữ liệu riêng của app khác)</string>
+    <string name="main_perm_b3">Không xóa gì cho tới khi bạn xem lại và xác nhận</string>
+    <string name="main_perm_grant">Cấp quyền</string>
+
+    <!-- ===== folders ===== -->
+    <string name="folders_sort_size">Lớn nhất</string>
+    <string name="folders_sort_name">Tên</string>
+    <string name="folders_sort_newest">Mới nhất</string>
+    <string name="folders_search">Tìm kiếm</string>
+    <string name="folders_search_close">Đóng tìm kiếm</string>
+    <string name="folders_search_in">Tìm tên file, thư mục trong %1$s</string>
+    <string name="folders_new_folder">Tạo thư mục</string>
+    <string name="folders_new_folder_default">Thư mục mới</string>
+    <string name="folders_hint">Mọi thư mục, kể cả thư mục ẩn, lớn nhất trước. Chạm để mở, tick để chọn xóa. Thư mục hệ thống (DCIM, Download…) được bảo vệ; Android khóa Android/data và Android/obb.</string>
+    <string name="folders_type_to_search">Gõ tên cần tìm.</string>
+    <string name="folders_not_found">Không tìm thấy.</string>
+    <string name="folders_empty">Thư mục này trống.</string>
+    <string name="folders_locked_toast">Android không cho app mở thư mục này</string>
+    <string name="folders_rename">Đổi tên</string>
+    <string name="folders_save">Lưu</string>
+    <string name="folders_selected">Đã chọn %1$d</string>
+    <string name="folders_move">Di chuyển</string>
+    <string name="folders_copy">Sao chép</string>
+    <plurals name="folders_move_title">
+        <item quantity="other">Di chuyển %d mục đến…</item>
+    </plurals>
+    <plurals name="folders_copy_title">
+        <item quantity="other">Sao chép %d mục đến…</item>
+    </plurals>
+    <string name="folders_move_here">Di chuyển vào đây</string>
+    <string name="folders_copy_here">Sao chép vào đây</string>
+    <string name="folders_up">Lên thư mục cha</string>
+    <string name="folders_pick_storage">Chọn bộ nhớ</string>
+    <string name="folders_no_subfolders">Không có thư mục con. Bấm Tạo thư mục, hoặc chọn ngay thư mục này.</string>
+    <string name="folders_picked">Đang được chọn</string>
+    <string name="folders_locked">Android khóa</string>
+    <string name="folders_hint_pick">Chọn một bộ nhớ hoặc thư mục</string>
+    <string name="folders_hint_itself">Không thể đưa thư mục vào chính nó</string>
+    <string name="folders_hint_same">Các mục đang ở thư mục này</string>
+    <string name="folders_hint_cannot">Không thể đặt vào thư mục này</string>
+    <string name="folders_hidden">Ẩn</string>
+    <string name="folders_protected">Được bảo vệ</string>
+
+    <string name="viewer_empty_folder">Thư mục rỗng</string>
+    <string name="viewer_no_app">Không có app nào mở được file này</string>
+    <string name="viewer_open_with">Mở bằng app khác</string>
+    <string name="viewer_selected">Đã chọn để xóa</string>
+    <string name="viewer_select">Chọn để xóa</string>
+    <string name="viewer_err_image">Không hiển thị được ảnh này</string>
+    <string name="viewer_pause">Tạm dừng</string>
+    <string name="viewer_play">Phát</string>
+    <string name="viewer_err_video">Không phát được video này</string>
+    <string name="viewer_err_audio">Không phát được file âm thanh này</string>
+    <string name="viewer_page">Trang %1$d</string>
+    <plurals name="viewer_pages">
+        <item quantity="other">%d trang</item>
+    </plurals>
+    <string name="viewer_err_pdf">Không mở được PDF này</string>
+    <string name="viewer_truncated">Chỉ hiện %1$d nghìn ký tự đầu</string>
+    <string name="viewer_empty_file">(file rỗng)</string>
+    <string name="viewer_err_text">Không đọc được file này</string>
+    <string name="viewer_no_preview">Loại file này không xem trước được</string>
+    <string name="viewer_unknown_type">Không rõ loại</string>
+
+    <!-- ===== trash ===== -->
+    <!-- Trash and history screens -->
+    <string name="trash_info">Mục bạn xóa nằm đây %1$d ngày rồi tự xóa hẳn. Dung lượng chỉ được giải phóng khi mục rời thùng rác.</string>
+    <string name="trash_history">Lịch sử dọn</string>
+    <string name="trash_empty_all">Dọn sạch thùng rác</string>
+    <string name="trash_is_empty">Thùng rác trống.</string>
+    <string name="trash_empty_all_q">Dọn sạch thùng rác?</string>
+    <string name="trash_delete_q">Xóa vĩnh viễn %1$s?</string>
+    <string name="trash_free_warning">Sẽ giải phóng %1$s. Không khôi phục được nữa.</string>
+    <string name="trash_from">từ %1$s</string>
+    <string name="trash_deleted_ago">đã xóa %1$s</string>
+    <string name="trash_restore">Khôi phục</string>
+    <string name="trash_freed_total">Đã giải phóng tổng cộng</string>
+    <string name="trash_freed_note">Mục vào thùng rác được tính khi bị xóa hẳn.</string>
+    <string name="trash_no_history">Chưa dọn lần nào.</string>
+    <plurals name="trash_times">
+        <item quantity="other">%d lần</item>
+    </plurals>
+
+    <!-- Settings -->
+    <string name="settings_notify_needed">Cần cho phép thông báo để nhắc dọn dẹp</string>
+    <string name="settings_excluded">Thư mục loại trừ</string>
+    <string name="settings_excluded_note">Purge không quét và không đụng tới các thư mục này.</string>
+    <string name="settings_unexclude">Bỏ loại trừ %1$s</string>
+    <string name="settings_add_folder">Thêm thư mục</string>
+    <string name="settings_reminder">Nhắc dọn dẹp</string>
+    <string name="settings_reminder_switch">Nhắc tôi dọn dẹp</string>
+    <string name="settings_reminder_note" formatted="false">Báo khi bộ nhớ trong còn dưới 10% hoặc đã 7 ngày chưa dọn. Tối đa một thông báo mỗi ngày.</string>
+    <string name="settings_history_view">Xem lịch sử dọn</string>
+    <string name="settings_crashes">Báo lỗi</string>
+    <plurals name="settings_crashes_n">
+        <item quantity="other">Có %d lỗi đã ghi</item>
+    </plurals>
+    <string name="settings_crashes_none">Chưa có lỗi nào</string>
+    <string name="settings_crashes_note">Nhật ký chỉ nằm trong máy. Bạn tự chọn ứng dụng để gửi; Purge không tự gửi gì.</string>
+    <string name="settings_crash_subject">Purge %1$s báo lỗi</string>
+    <string name="settings_crash_send">Gửi báo lỗi</string>
+    <string name="settings_version">Phiên bản %1$s</string>
+    <string name="settings_choose_folder">Chọn thư mục</string>
+    <string name="settings_no_subfolders">Không có thư mục con</string>
+    <string name="settings_exclude_this">Loại trừ thư mục này</string>
+
+    <!-- Video compression -->
+    <string name="video_compress">Nén video</string>
+    <string name="video_estimating">Đang ước tính…</string>
+    <string name="video_estimate">Khoảng %1$s, giảm ~%2$d%% · %3$dp</string>
+    <string name="video_done_title">Đã nén video</string>
+    <string name="video_fail_title">Không nén được</string>
+    <string name="video_reduced">Giảm %1$d%% · %2$s</string>
+    <string name="video_original_kept">Bản gốc vẫn còn nguyên. Chuyển vào thùng rác: giữ %1$d ngày, khôi phục được.</string>
+    <string name="video_trash_original">Chuyển bản gốc vào thùng rác</string>
+    <string name="video_keep_both">Giữ cả hai</string>
+    <string name="video_err_no_video">Không tìm thấy hình trong file này</string>
+    <string name="video_err_read">Không đọc được video này</string>
+    <string name="video_err_small">Video đã gọn, nén không giảm được nhiều</string>
+    <string name="video_err_dir">Không ghi được vào thư mục này</string>
+    <string name="video_err_space">Không đủ chỗ trống để nén</string>
+    <string name="video_err_save">Không lưu được file nén</string>
+    <string name="video_err_compress">Máy không nén được video này</string>
+    <string name="video_err_decode">Máy không giải mã được dạng %1$s</string>
+</resources>

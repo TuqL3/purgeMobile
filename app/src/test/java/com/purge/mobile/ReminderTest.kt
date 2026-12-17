@@ -12,13 +12,14 @@ class ReminderTest {
 
     @Test
     fun decide() {
-        assertEquals("Bộ nhớ sắp đầy: còn 9 GB", decide(9, now))
+        assertEquals(Msg("reminder_low_space", "9 GB"), decide(9, now))
         assertNull(decide(10, now)) // exactly 10% free is not low
-        assertEquals("Đã 7 ngày chưa dọn dẹp", decide(50, now - 7 * day))
+        assertEquals(Msg("reminder_stale", 7), decide(50, now - 7 * day))
         assertNull(decide(50, now - 6 * day))
         assertNull(decide(50, 0)) // never cleaned and no baseline: stay quiet
-        assertEquals("Bộ nhớ sắp đầy: còn 5 GB", decide(5, now - 30 * day)) // low space wins
+        assertEquals(Msg("reminder_low_space", "5 GB"), decide(5, now - 30 * day)) // low space wins
         assertNull(decide(5, now - 30 * day, notified = now - day / 2)) // one per day
-        assertEquals("Bộ nhớ sắp đầy: còn 5 GB", decide(5, now, notified = now - day))
+        assertEquals(Msg("reminder_low_space", "5 GB"), decide(5, now, notified = now - day))
+        assertEquals(Msg("reminder_low_space", "5 GB"), decide(5, now, notified = now - 21 * day / 24)) // job drift must not skip a day
     }
 }

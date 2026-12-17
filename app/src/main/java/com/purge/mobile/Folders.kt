@@ -1,6 +1,9 @@
 package com.purge.mobile
 
+import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.layout.FlowRow
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -27,6 +30,7 @@ import androidx.compose.material.icons.outlined.DriveFileMove
 import androidx.compose.material.icons.outlined.DriveFileRenameOutline
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.TextButton
@@ -70,7 +74,7 @@ import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
-import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -111,11 +115,11 @@ private data class Entry(
 ) {
     fun toItem(listed: Item?) = listed ?: Item(
         file.path, size, modified,
-        Verdict(if (isDir) Category.EMPTY_FOLDERS else Category.LARGE, Safety.CHECK, ""), // category only picks the icon
+        Verdict(if (isDir) Category.EMPTY_FOLDERS else Category.LARGE, Safety.CHECK, Msg("")), // category only picks the icon
     )
 }
 
-private enum class FolderSort(val label: String) { SIZE("Lớn nhất"), NAME("Tên"), NEWEST("Mới nhất") }
+private enum class FolderSort(@StringRes val label: Int) { SIZE(R.string.folders_sort_size), NAME(R.string.folders_sort_name), NEWEST(R.string.folders_sort_newest) }
 
 /** Remembered across folders for the session. */
 private var sortMode by mutableStateOf(FolderSort.SIZE)
@@ -203,7 +207,7 @@ fun FolderScreen(state: CleanerState, path: String, scroll: LazyListState, open:
     val volume = state.volumes.firstOrNull { it.dir.path == path }
     val total = if (path.isEmpty()) state.volumes.sumOf { state.folderSizes[it.dir.path] ?: 0 } else state.folderSizes[path] ?: 0
     val title = when {
-        path.isEmpty() -> "Tất cả thư mục"
+        path.isEmpty() -> stringResource(R.string.common_all_folders)
         volume != null -> volume.name
         else -> File(path).name
     }
@@ -219,17 +223,17 @@ fun FolderScreen(state: CleanerState, path: String, scroll: LazyListState, open:
         if (path.isNotEmpty()) {
             if (query == null) {
                 Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FolderSort.entries.forEach { s -> FilterChip(sort == s, { sortMode = s }, { Text(s.label) }) }
+                    FolderSort.entries.forEach { s -> FilterChip(sort == s, { sortMode = s }, { Text(stringResource(s.label)) }) }
                     Spacer(Modifier.weight(1f))
-                    IconButton(onClick = { query = "" }) { Icon(Icons.Outlined.Search, "Tìm kiếm") }
-                    IconButton(onClick = { naming = Naming("Tạo thư mục", "Thư mục mới") { state.newFolder(File(path), it) } }, enabled = canCreate) { Icon(Icons.Outlined.CreateNewFolder, "Tạo thư mục") }
+                    IconButton(onClick = { query = "" }) { Icon(Icons.Outlined.Search, stringResource(R.string.folders_search)) }
+                    IconButton(onClick = { naming = Naming(ctx.getString(R.string.folders_new_folder), ctx.getString(R.string.folders_new_folder_default)) { state.newFolder(File(path), it) } }, enabled = canCreate) { Icon(Icons.Outlined.CreateNewFolder, stringResource(R.string.folders_new_folder)) }
                 }
             } else {
                 val focus = remember { FocusRequester() }
                 LaunchedEffect(Unit) { focus.requestFocus() }
                 OutlinedTextField(
-                    query.orEmpty(), { query = it }, singleLine = true, placeholder = { Text("Tìm tên file, thư mục trong $title") },
-                    trailingIcon = { IconButton(onClick = { query = null }) { Icon(Icons.Outlined.Close, "Đóng tìm kiếm") } },
+                    query.orEmpty(), { query = it }, singleLine = true, placeholder = { Text(stringResource(R.string.folders_search_in, title)) },
+                    trailingIcon = { IconButton(onClick = { query = null }) { Icon(Icons.Outlined.Close, stringResource(R.string.folders_search_close)) } },
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).focusRequester(focus),
                 )
             }
@@ -237,18 +241,17 @@ fun FolderScreen(state: CleanerState, path: String, scroll: LazyListState, open:
         LazyColumn(Modifier.weight(1f), state = scroll, contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             if (path.isEmpty() || volume != null) item(key = "hint") {
                 Text(
-                    "Mọi thư mục, kể cả thư mục ẩn, lớn nhất trước. Chạm để mở, tick để chọn xóa. " +
-                        "Thư mục hệ thống (DCIM, Download…) được bảo vệ; Android khóa Android/data và Android/obb.",
+                    stringResource(R.string.folders_hint),
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(start = 4.dp, bottom = 4.dp),
                 )
             }
             when {
                 list == null || (state.scanning && state.folderSizes.isEmpty()) -> item(key = "loading") {
-                    Box(Modifier.fillMaxWidth().padding(48.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+                    Box(Modifier.fillMaxWidth().padding(48.dp), contentAlignment = Alignment.Center) { LoadingIndicator() }
                 }
                 list.isEmpty() -> item(key = "empty") {
-                    Text(if (searching) (if (debounced.isBlank()) "Gõ tên cần tìm." else "Không tìm thấy.") else "Thư mục này trống.", Modifier.padding(16.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(stringResource(if (searching) (if (debounced.isBlank()) R.string.folders_type_to_search else R.string.folders_not_found) else R.string.folders_empty), Modifier.padding(16.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 else -> items(list, key = { it.file.path }) { e ->
                     val item = listed[e.file.path]
@@ -260,7 +263,7 @@ fun FolderScreen(state: CleanerState, path: String, scroll: LazyListState, open:
                         },
                     ) {
                         when {
-                            e.locked -> Toast.makeText(ctx, "Android không cho app mở thư mục này", Toast.LENGTH_SHORT).show()
+                            e.locked -> Toast.makeText(ctx, ctx.getString(R.string.folders_locked_toast), Toast.LENGTH_SHORT).show()
                             e.isDir -> open(e.file.path)
                             else -> view(e.toItem(item))
                         }
@@ -274,7 +277,7 @@ fun FolderScreen(state: CleanerState, path: String, scroll: LazyListState, open:
             copy = { state.takePicked(move = false, from = path) },
             rename = {
                 val item = sel.single()
-                naming = Naming("Đổi tên", File(item.path).name) { state.rename(ctx, item, it) }
+                naming = Naming(ctx.getString(R.string.folders_rename), File(item.path).name) { state.rename(ctx, item, it) }
             },
             delete = { delete(sel) },
         )
@@ -283,21 +286,23 @@ fun FolderScreen(state: CleanerState, path: String, scroll: LazyListState, open:
     naming?.let { n -> NameDialog(n) { naming = null } }
 }
 
-/** A name to ask for: dialog title, starting text, and what to do with it (null = done, else the error). */
-private class Naming(val title: String, val initial: String, val submit: suspend (String) -> String?)
+/** A name to ask for: dialog title, starting text, and what to do with it (null = done, else the error: a [Msg] or text). */
+private class Naming(val title: String, val initial: String, val submit: suspend (String) -> Any?)
 
 @Composable
 private fun NameDialog(n: Naming, dismiss: () -> Unit) {
+    val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     // Select the name without its extension, the part people usually change.
     val dot = n.initial.lastIndexOf('.').takeIf { it > 0 } ?: n.initial.length
     var field by remember { mutableStateOf(TextFieldValue(n.initial, TextRange(0, dot))) }
     var error by remember { mutableStateOf<String?>(null) }
+    val failed = stringResource(R.string.err_rename_failed)
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { focus.requestFocus() }
     fun submit() = scope.launch {
         val e = n.submit(field.text)
-        if (e == null) dismiss() else error = e
+        if (e == null) dismiss() else error = (e as? Msg)?.text(ctx) ?: e.toString().ifBlank { failed }
     }
     AlertDialog(
         onDismissRequest = dismiss,
@@ -312,8 +317,8 @@ private fun NameDialog(n: Naming, dismiss: () -> Unit) {
                 modifier = Modifier.fillMaxWidth().focusRequester(focus),
             )
         },
-        confirmButton = { Button(onClick = { submit() }) { Text("Lưu") } },
-        dismissButton = { TextButton(onClick = dismiss) { Text("Hủy") } },
+        confirmButton = { Button(shapes = ButtonDefaults.shapes(), onClick = { submit() }) { Text(stringResource(R.string.folders_save)) } },
+        dismissButton = { TextButton(onClick = dismiss) { Text(stringResource(R.string.common_cancel)) } },
     )
 }
 
@@ -326,15 +331,15 @@ private fun FolderBar(sel: List<Item>, move: () -> Unit, copy: () -> Unit, renam
         Surface(tonalElevation = 3.dp, shadowElevation = 12.dp) {
             Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 12.dp, vertical = 8.dp)) {
                 Row(Modifier.padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text("Đã chọn ${last.size}", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                    Text(stringResource(R.string.folders_selected, last.size), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
                     Spacer(Modifier.width(8.dp))
                     AnimatedBytes(last.sumOf { it.size }, MaterialTheme.typography.bodySmall, FontWeight.Normal, MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 Row(Modifier.fillMaxWidth().padding(top = 4.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
-                    BarAction(Icons.Outlined.DriveFileMove, "Di chuyển", onClick = move)
-                    BarAction(Icons.Outlined.ContentCopy, "Sao chép", onClick = copy)
-                    BarAction(Icons.Outlined.DriveFileRenameOutline, "Đổi tên", enabled = last.size == 1, onClick = rename)
-                    BarAction(Icons.Outlined.Delete, "Xóa", tint = MaterialTheme.colorScheme.error, onClick = delete)
+                    BarAction(Icons.Outlined.DriveFileMove, stringResource(R.string.folders_move), onClick = move)
+                    BarAction(Icons.Outlined.ContentCopy, stringResource(R.string.folders_copy), onClick = copy)
+                    BarAction(Icons.Outlined.DriveFileRenameOutline, stringResource(R.string.folders_rename), enabled = last.size == 1, onClick = rename)
+                    BarAction(Icons.Outlined.Delete, stringResource(R.string.common_delete), tint = MaterialTheme.colorScheme.error, onClick = delete)
                 }
             }
         }
@@ -369,7 +374,6 @@ fun DestinationPicker(state: CleanerState, clip: CleanerState.Clip, confirm: (Fi
     var revision by remember { mutableIntStateOf(0) }
     var naming by remember { mutableStateOf<Naming?>(null) }
     val sources = remember(clip) { clip.items.map { File(it.path).canonicalPath } }
-    val verb = if (clip.move) "Di chuyển" else "Sao chép"
 
     val isVolume = state.roots.any { it.path == at }
     val atTop = at.isEmpty() || (isVolume && state.volumes.size == 1)
@@ -395,9 +399,9 @@ fun DestinationPicker(state: CleanerState, clip: CleanerState.Clip, confirm: (Fi
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
         Column(Modifier.fillMaxSize().statusBarsPadding()) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = { state.clip = null }) { Icon(Icons.Outlined.Close, "Hủy") }
+                IconButton(onClick = { state.clip = null }) { Icon(Icons.Outlined.Close, stringResource(R.string.common_cancel)) }
                 Column(Modifier.weight(1f)) {
-                    Text("$verb ${plural(clip.items.size, "mục")} đến…", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                    Text(pluralStringResource(if (clip.move) R.plurals.folders_move_title else R.plurals.folders_copy_title, clip.items.size, clip.items.size), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                     Text(
                         clip.items.joinToString { File(it.path).name } + " · " + ctx.fmt(clip.items.sumOf { it.size }),
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -417,10 +421,10 @@ fun DestinationPicker(state: CleanerState, clip: CleanerState.Clip, confirm: (Fi
             }
             // Where we are, with a way up.
             Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = { goUp() }, enabled = !atTop) { Icon(Icons.Outlined.ArrowUpward, "Lên thư mục cha") }
+                IconButton(onClick = { goUp() }, enabled = !atTop) { Icon(Icons.Outlined.ArrowUpward, stringResource(R.string.folders_up)) }
                 Text(
                     when {
-                        at.isEmpty() -> "Chọn bộ nhớ"
+                        at.isEmpty() -> stringResource(R.string.folders_pick_storage)
                         isVolume -> state.volumes.first { it.dir.path == at }.name
                         else -> state.folderLabel("$at/x")
                     },
@@ -432,9 +436,9 @@ fun DestinationPicker(state: CleanerState, clip: CleanerState.Clip, confirm: (Fi
             val list = folders
             LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(vertical = 4.dp)) {
                 when {
-                    list == null -> item { Box(Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator() } }
+                    list == null -> item { Box(Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) { LoadingIndicator() } }
                     list.isEmpty() -> item {
-                        Text("Không có thư mục con. Bấm Tạo thư mục, hoặc chọn ngay thư mục này.", Modifier.padding(20.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(stringResource(R.string.folders_no_subfolders), Modifier.padding(20.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     else -> items(list, key = { it.path }) { f ->
                         val path = remember(f) { runCatching { f.canonicalPath }.getOrDefault(f.path) }
@@ -451,8 +455,8 @@ fun DestinationPicker(state: CleanerState, clip: CleanerState.Clip, confirm: (Fi
                             Column(Modifier.weight(1f)) {
                                 Text(name, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 when {
-                                    picked -> Text("Đang được chọn", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                    !open -> Text("Android khóa", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    picked -> Text(stringResource(R.string.folders_picked), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    !open -> Text(stringResource(R.string.folders_locked), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
                             }
                             if (open) Icon(Icons.Outlined.ChevronRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -463,27 +467,27 @@ fun DestinationPicker(state: CleanerState, clip: CleanerState.Clip, confirm: (Fi
             Surface(tonalElevation = 3.dp, shadowElevation = 12.dp) {
                 Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 16.dp, vertical = 10.dp)) {
                     val hint = when {
-                        at.isEmpty() -> "Chọn một bộ nhớ hoặc thư mục"
-                        intoItself -> "Không thể đưa thư mục vào chính nó"
-                        sameFolder -> "Các mục đang ở thư mục này"
-                        !canHere -> "Không thể đặt vào thư mục này"
+                        at.isEmpty() -> stringResource(R.string.folders_hint_pick)
+                        intoItself -> stringResource(R.string.folders_hint_itself)
+                        sameFolder -> stringResource(R.string.folders_hint_same)
+                        !canHere -> stringResource(R.string.folders_hint_cannot)
                         else -> null
                     }
                     hint?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(bottom = 6.dp)) }
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         OutlinedButton(
-                            onClick = { naming = Naming("Tạo thư mục", "Thư mục mới") { name -> state.newFolder(dir, name).also { if (it == null) { revision++; at = File(dir, name.trim()).path } } } },
+                            onClick = { naming = Naming(ctx.getString(R.string.folders_new_folder), ctx.getString(R.string.folders_new_folder_default)) { name -> state.newFolder(dir, name).also { if (it == null) { revision++; at = File(dir, name.trim()).path } } } },
                             enabled = canHere,
                         ) {
                             Icon(Icons.Outlined.CreateNewFolder, null, Modifier.size(18.dp))
                             Spacer(Modifier.width(6.dp))
-                            Text("Tạo thư mục")
+                            Text(stringResource(R.string.folders_new_folder))
                         }
                         Spacer(Modifier.width(10.dp))
-                        Button(onClick = { confirm(dir) }, enabled = canHere && !sameFolder, modifier = Modifier.weight(1f)) {
+                        Button(shapes = ButtonDefaults.shapes(), onClick = { confirm(dir) }, enabled = canHere && !sameFolder, modifier = Modifier.weight(1f)) {
                             Icon(if (clip.move) Icons.Outlined.DriveFileMove else Icons.Outlined.ContentCopy, null, Modifier.size(18.dp))
                             Spacer(Modifier.width(6.dp))
-                            Text("$verb vào đây", maxLines = 1)
+                            Text(stringResource(if (clip.move) R.string.folders_move_here else R.string.folders_copy_here), maxLines = 1)
                         }
                     }
                 }
@@ -496,6 +500,7 @@ fun DestinationPicker(state: CleanerState, clip: CleanerState.Clip, confirm: (Fi
 @Composable
 private fun FolderRow(e: Entry, parentSize: Long, listed: Item?, checked: Boolean, modifier: Modifier, toggle: () -> Unit, onClick: () -> Unit) {
     val ctx = LocalContext.current
+    val internal = stringResource(R.string.storage_internal)
     val bg by animateColorAsState(
         if (checked) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f) else MaterialTheme.colorScheme.surfaceContainerLowest, label = "rowBg",
     )
@@ -511,10 +516,10 @@ private fun FolderRow(e: Entry, parentSize: Long, listed: Item?, checked: Boolea
     ) {
         Row(Modifier.fillMaxWidth().padding(12.dp).alpha(if (e.hidden || e.locked) 0.7f else 1f), verticalAlignment = Alignment.CenterVertically) {
             when {
-                e.volume -> IconBadge(if (e.label == "Bộ nhớ trong") Icons.Outlined.Smartphone else Icons.Outlined.SdCard, FolderColor, 44)
+                e.volume -> IconBadge(if (e.label == internal) Icons.Outlined.Smartphone else Icons.Outlined.SdCard, FolderColor, 44)
                 e.locked -> IconBadge(Icons.Outlined.Lock, MaterialTheme.colorScheme.outline, 44)
                 e.isDir -> IconBadge(Icons.Outlined.Folder, if (e.hidden) MaterialTheme.colorScheme.outline else FolderColor, 44)
-                else -> FileThumb(listed ?: Item(e.file.path, e.size, e.modified, Verdict(Category.LARGE, Safety.CHECK, "")), 44.dp)
+                else -> FileThumb(listed ?: Item(e.file.path, e.size, e.modified, Verdict(Category.LARGE, Safety.CHECK, Msg(""))), 44.dp)
             }
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
@@ -524,17 +529,17 @@ private fun FolderRow(e: Entry, parentSize: Long, listed: Item?, checked: Boolea
                     if (e.hidden) {
                         Icon(Icons.Outlined.VisibilityOff, null, Modifier.size(12.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                         Spacer(Modifier.width(4.dp))
-                        Text("Ẩn", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(stringResource(R.string.folders_hidden), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         Spacer(Modifier.width(8.dp))
                     }
                     if (e.locked) {
-                        Text("Android khóa", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(stringResource(R.string.folders_locked), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     } else if (!e.volume && !e.pickable) {
-                        Text("Được bảo vệ", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(stringResource(R.string.folders_protected), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         Spacer(Modifier.width(8.dp))
                     }
                     if (listed != null) {
-                        Text(listed.verdict.category.title, style = MaterialTheme.typography.labelSmall, color = listed.verdict.safety.color(), fontWeight = FontWeight.SemiBold)
+                        Text(listed.verdict.category.titleMsg.text(), style = MaterialTheme.typography.labelSmall, color = listed.verdict.safety.color(), fontWeight = FontWeight.SemiBold)
                     }
                 }
                 if (!e.locked) {

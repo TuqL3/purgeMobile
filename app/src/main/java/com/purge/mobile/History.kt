@@ -8,10 +8,12 @@ class History(private val file: File) {
     data class Record(val time: Long, val kind: String, val count: Int, val bytes: Long, val freed: Boolean)
 
     companion object {
-        const val DELETED = "Xóa vĩnh viễn"
-        const val TRASHED = "Chuyển vào thùng rác"
-        const val PURGED = "Xóa khỏi thùng rác"
-        const val AUTO_PURGED = "Thùng rác tự dọn sau ${Trash.KEEP_DAYS} ngày"
+        // Stable keys, stored in the file; show one with Msg(kind, Trash.KEEP_DAYS).text(). Lines written by older
+        // versions hold the Vietnamese label itself, which Msg.text shows as it is.
+        const val DELETED = "history_deleted"
+        const val TRASHED = "history_trashed"
+        const val PURGED = "history_purged"
+        const val AUTO_PURGED = "history_auto_purged"
     }
 
     /** Records nothing for an operation that removed nothing. */
