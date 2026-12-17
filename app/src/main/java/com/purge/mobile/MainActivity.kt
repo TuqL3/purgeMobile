@@ -1,5 +1,20 @@
 package com.purge.mobile
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
+import kotlinx.coroutines.delay
 import android.content.Context
 import android.content.Intent
 import android.media.MediaScannerConnection
@@ -65,8 +80,6 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SnackbarHost
-import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -240,11 +253,72 @@ class CleanerState(val volumes: List<Volume>) {
         }
     }
 
+    /** Ticked in the folder map, across folders: survives going in and out of folders. */
+    var picked by mutableStateOf<Map<String, Item>>(emptyMap())
+
+    /** Result card at the bottom of the screen. */
+    var toast by mutableStateOf<OpResult?>(null)
+
+    /** Bumped after rename / new folder / paste so folder listings reload at once. */
+    var revision by mutableIntStateOf(0)
+
+    /** Cut or copied items waiting to be pasted into a folder. */
+    data class Clip(val items: List<Item>, val move: Boolean)
+    var clip by mutableStateOf<Clip?>(null)
+
+    /** Label and 0..1 while a paste runs. */
+    var progress by mutableStateOf<Pair<String, Float>?>(null)
+
+    fun takePicked(move: Boolean) {
+        clip = Clip(picked.values.toList(), move)
+        picked = emptyMap()
+    }
+
+    suspend fun paste(ctx: Context, dest: File) {
+        val c = clip ?: return
+        clip = null
+        val verb = if (c.move) "di chuyển" else "sao chép"
+        progress = "Đang $verb…" to 0f
+        val sources = c.items.map { File(it.path) }
+        val out = withContext(Dispatchers.IO) {
+            FileOps(roots).transfer(sources, dest, c.move) { done, total -> progress = "Đang $verb…" to if (total > 0) done.toFloat() / total else 1f }
+        }
+        progress = null
+        // Let the gallery forget the old paths and index the new ones (folders are scanned recursively).
+        MediaScannerConnection.scanFile(ctx, (sources.map { it.path } + dest.path).toTypedArray(), null, null)
+        toast = OpResult(out.done, out.failed, out.bytes, verb, "Vào ${folderLabel("${dest.path}/x")} · ${ctx.fmt(out.bytes)}")
+        revision++
+        scan()
+    }
+
+    /** Null on success, else the message to show under the name field. */
+    suspend fun rename(ctx: Context, item: Item, name: String): String? {
+        val r = withContext(Dispatchers.IO) { FileOps(roots).rename(File(item.path), name) }
+        val renamed = r.getOrElse { return it.message }
+        picked = picked - item.path
+        MediaScannerConnection.scanFile(ctx, arrayOf(item.path, renamed.path), null, null)
+        revision++
+        scan()
+        return null
+    }
+
+    suspend fun newFolder(parent: File, name: String): String? {
+        val r = withContext(Dispatchers.IO) { FileOps(roots).newFolder(parent, name) }
+        r.exceptionOrNull()?.let { return it.message }
+        revision++
+        return null
+    }
+
+    fun togglePicked(item: Item) {
+        picked = if (item.path in picked) picked - item.path else picked + (item.path to item)
+    }
+
     /** Deletes what the user picked in the folder map, then rescans so sizes and lists match the disk. */
     suspend fun deletePicked(ctx: Context, items: List<Item>): Pair<Int, Long> {
         val result = withContext(Dispatchers.IO) { Scanner(roots).deletePicked(items.map { it.path }) }
         MediaScannerConnection.scanFile(ctx, items.map { it.path }.toTypedArray(), null, null)
         selected = selected.filter { File(it).exists() }.toSet()
+        picked = picked.filterKeys { File(it).exists() }
         scan()
         lastFreed = result.second
         return result
@@ -291,7 +365,6 @@ private fun CleanerState.up(s: Screen): Screen = when {
 fun App(resumes: Int) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
-    val snackbar = remember { SnackbarHostState() }
     val state = remember { CleanerState(storageVolumes(ctx)) }
     val allFiles = remember(resumes) { Environment.isExternalStorageManager() }
     var screen by remember { mutableStateOf<Screen>(Screen.Home) }
@@ -301,7 +374,9 @@ fun App(resumes: Int) {
     var viewing by remember { mutableStateOf<Item?>(null) }
     var viewingSelectable by remember { mutableStateOf(true) }
     var update by remember { mutableStateOf<Update?>(null) }
-    val homeList = rememberLazyListState() // kept here so Back returns to the same scroll position
+    // One scroll position per screen (each folder too), kept here so Back returns to the same place.
+    val lists = remember { mutableMapOf<Screen, LazyListState>() }
+    fun listOf(s: Screen) = lists.getOrPut(s) { LazyListState() }
 
     LaunchedEffect(Unit) {
         update = withContext(Dispatchers.IO) {
@@ -313,7 +388,7 @@ fun App(resumes: Int) {
     BackHandler(enabled = screen != Screen.Home) { screen = state.up(screen) }
 
     Box(Modifier.fillMaxSize()) {
-    Scaffold(snackbarHost = { SnackbarHost(snackbar) }) { pad ->
+    Scaffold { pad ->
         Column(Modifier.padding(pad).fillMaxSize()) {
             update?.let { UpdateBanner(it, resumes) { update = null } }
             Box(Modifier.weight(1f)) {
@@ -334,14 +409,14 @@ fun App(resumes: Int) {
                         when (s) {
                             Screen.Home -> HomeScreen(
                                 state,
-                                homeList,
+                                listOf(s),
                                 open = { screen = it },
                                 cleanSafe = { pending = state.found.filter { it.verdict.safety == Safety.SAFE } },
                                 rescan = { scope.launch { state.scan() } },
                             )
-                            Screen.Apps -> AppsScreen(resumes, back = { screen = Screen.Home })
+                            Screen.Apps -> AppsScreen(resumes, listOf(s), back = { screen = Screen.Home })
                             is Screen.Folder -> FolderScreen(
-                                state, s.path,
+                                state, s.path, listOf(s),
                                 open = { screen = Screen.Folder(it) },
                                 up = { screen = state.up(s) },
                                 delete = { pendingPicked = it },
@@ -351,7 +426,7 @@ fun App(resumes: Int) {
                                 },
                             )
                             is Screen.Files -> FilesScreen(
-                                state, s.category, back = { screen = Screen.Home }, delete = { pending = it }, preview = { details = it }, view = { viewingSelectable = true; viewing = it },
+                                state, s.category, listOf(s), back = { screen = Screen.Home }, delete = { pending = it }, preview = { details = it }, view = { viewingSelectable = true; viewing = it },
                             )
                         }
                     }
@@ -378,6 +453,8 @@ fun App(resumes: Int) {
             FileViewer(item, item.path in state.selected, viewingSelectable, toggle = { state.toggle(item.path) }) { viewing = null }
         }
     }
+    state.progress?.let { (label, fraction) -> ProgressDialog(label, fraction) }
+    DeleteToast(state.toast) { state.toast = null }
     }
 
     pending?.let { items ->
@@ -388,8 +465,7 @@ fun App(resumes: Int) {
                 pending = null
                 scope.launch {
                     val (n, bytes) = state.delete(ctx, items)
-                    val skipped = if (n < items.size) " · bỏ qua ${items.size - n}" else ""
-                    snackbar.showSnackbar("Đã giải phóng ${ctx.fmt(bytes)} · đã xóa ${plural(n, "mục")}$skipped")
+                    state.toast = OpResult(n, items.size - n, bytes)
                 }
             },
         )
@@ -405,12 +481,99 @@ fun App(resumes: Int) {
                 pendingPicked = null
                 scope.launch {
                     val (n, bytes) = state.deletePicked(ctx, items)
-                    val skipped = if (n < items.size) " · không xóa được ${items.size - n}" else ""
-                    snackbar.showSnackbar("Đã giải phóng ${ctx.fmt(bytes)} · đã xóa ${plural(n, "mục")}$skipped")
+                    state.toast = OpResult(n, items.size - n, bytes)
                 }
             },
         )
     }
+}
+
+/** Outcome of one delete / move / copy, shown by [DeleteToast]. [verb] completes "Đã … N mục". */
+data class OpResult(val done: Int, val skipped: Int, val bytes: Long, val verb: String = "xóa", val note: String = "Đã giải phóng dung lượng")
+
+/** Card that slides up after a delete: pop-in check, count, space freed; red when nothing was deleted. */
+@Composable
+fun BoxScope.DeleteToast(result: OpResult?, dismiss: () -> Unit) {
+    val ctx = LocalContext.current
+    val haptics = LocalHapticFeedback.current
+    var shown by remember { mutableStateOf(result) } // keeps the content while it slides away
+    if (result != null) shown = result
+    LaunchedEffect(result) {
+        if (result != null) {
+            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+            delay(4000)
+            dismiss()
+        }
+    }
+    AnimatedVisibility(
+        result != null,
+        enter = slideInVertically(spring(dampingRatio = 0.7f, stiffness = Spring.StiffnessMediumLow)) { it } + fadeIn(),
+        exit = slideOutVertically(tween(220)) { it } + fadeOut(tween(220)),
+        modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(16.dp),
+    ) {
+        val r = shown ?: return@AnimatedVisibility
+        val ok = r.done > 0
+        val bg = if (ok) Safety.SAFE.color() else MaterialTheme.colorScheme.error
+        val badge = remember { Animatable(0f) }
+        LaunchedEffect(r) {
+            badge.snapTo(0f)
+            badge.animateTo(1f, spring(dampingRatio = 0.4f, stiffness = Spring.StiffnessLow))
+        }
+        Surface(
+            onClick = dismiss, shape = RoundedCornerShape(24.dp), color = bg, contentColor = Color.White,
+            shadowElevation = 10.dp, modifier = Modifier.fillMaxWidth(),
+        ) {
+            Row(Modifier.padding(horizontal = 18.dp, vertical = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    Modifier.size(44.dp).graphicsLayer { scaleX = badge.value; scaleY = badge.value }
+                        .clip(CircleShape).background(Color.White),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(if (ok) Icons.Filled.Check else Icons.Filled.Close, null, Modifier.size(26.dp), tint = bg)
+                }
+                Spacer(Modifier.width(14.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        if (ok) "Đã ${r.verb} ${plural(r.done, "mục")}" else "Không ${r.verb} được",
+                        style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold,
+                    )
+                    Text(
+                        if (ok) r.note else "File đã thay đổi, được bảo vệ hoặc không đủ chỗ",
+                        style = MaterialTheme.typography.bodySmall, color = Color.White.copy(alpha = 0.85f),
+                    )
+                    if (ok && r.skipped > 0) {
+                        Text(
+                            "Bỏ qua ${plural(r.skipped, "mục")} (đã thay đổi hoặc được bảo vệ)",
+                            style = MaterialTheme.typography.bodySmall, color = Color(0xFFFFE0A3), fontWeight = FontWeight.SemiBold,
+                        )
+                    }
+                }
+                if (ok) {
+                    Spacer(Modifier.width(10.dp))
+                    Text(ctx.fmt(r.bytes), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+                }
+            }
+        }
+    }
+}
+
+/** Blocking progress while files are copied or moved; nothing else may touch them meanwhile. */
+@Composable
+fun ProgressDialog(label: String, fraction: Float) {
+    val shown by animateFloatAsState(fraction, label = "progress")
+    AlertDialog(
+        onDismissRequest = {},
+        properties = androidx.compose.ui.window.DialogProperties(dismissOnBackPress = false, dismissOnClickOutside = false),
+        title = { Text(label) },
+        text = {
+            Column {
+                LinearProgressIndicator(progress = { shown }, modifier = Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(50)), drawStopIndicator = {})
+                Spacer(Modifier.height(8.dp))
+                Text("${(shown * 100).toInt()}%", style = MaterialTheme.typography.bodySmall)
+            }
+        },
+        confirmButton = {},
+    )
 }
 
 @Composable

@@ -1,5 +1,7 @@
 package com.purge.mobile
 
+import kotlinx.coroutines.launch
+import androidx.compose.runtime.rememberCoroutineScope
 import android.app.AppOpsManager
 import android.app.usage.StorageStatsManager
 import android.content.Context
@@ -548,7 +550,7 @@ fun NavCard(
 private enum class Sort(val label: String) { SIZE("Lớn nhất"), DATE("Cũ nhất"), NAME("Tên") }
 
 @Composable
-fun FilesScreen(state: CleanerState, c: Category, back: () -> Unit, delete: (List<Item>) -> Unit, preview: (Item) -> Unit, view: (Item) -> Unit) {
+fun FilesScreen(state: CleanerState, c: Category, scroll: LazyListState, back: () -> Unit, delete: (List<Item>) -> Unit, preview: (Item) -> Unit, view: (Item) -> Unit) {
     val ctx = LocalContext.current
     val haptics = LocalHapticFeedback.current
     var sort by remember { mutableStateOf(Sort.SIZE) }
@@ -564,7 +566,7 @@ fun FilesScreen(state: CleanerState, c: Category, back: () -> Unit, delete: (Lis
     // Keeps the bar's text while it slides away after the last item is deselected or deleted.
     Column(Modifier.fillMaxSize()) {
         TopBar(c.title, "${plural(all.size, "mục")} · ${ctx.fmt(all.sumOf { it.size })}", back)
-        LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        LazyColumn(Modifier.weight(1f), state = scroll, contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             item(key = "info") {
                 Card(shape = RoundedCornerShape(20.dp), colors = CardDefaults.cardColors(containerColor = c.accent.copy(alpha = 0.08f))) {
                     Row(Modifier.padding(16.dp), verticalAlignment = Alignment.Top) {
@@ -832,25 +834,36 @@ fun loadApps(ctx: Context): List<AppInfo> {
             val s = runCatching { stats.queryStatsForPackage(ai.storageUuid, ai.packageName, Process.myUserHandle()) }.getOrNull()
             // StorageStats.dataBytes includes the cache; split them for display.
             val cache = s?.cacheBytes ?: 0
-            AppInfo(ai.packageName, pm.getApplicationLabel(ai).toString(), s?.appBytes ?: 0, (s?.dataBytes ?: 0) - cache, cache, ai.isSystem)
+            AppInfo(ai.packageName, pm.getApplicationLabel(ai).toString(), s?.appBytes ?: 0, ((s?.dataBytes ?: 0) - cache).coerceAtLeast(0), cache, ai.isSystem)
         }
         .sortedWith(compareByDescending<AppInfo> { it.total }.thenBy { it.label.lowercase() })
 }
 
 @Composable
-fun AppsScreen(resumes: Int, back: () -> Unit) {
+fun AppsScreen(resumes: Int, scroll: LazyListState, back: () -> Unit) {
     val ctx = LocalContext.current
     val usage = remember(resumes) { hasUsageAccess(ctx) }
     var apps by remember { mutableStateOf<List<AppInfo>?>(null) }
     LaunchedEffect(resumes) { apps = withContext(Dispatchers.IO) { loadApps(ctx) } }
-    // Android 11+ only lets the system clear other apps' caches; this opens its confirmation dialog.
-    val clearCaches = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {}
+    val scope = rememberCoroutineScope()
+    // The system dialog only empties caches in shared storage (Android/data/*/cache). Caches inside each
+    // app need CLEAR_APP_CACHE, which only system apps get since Android 8: those go through App info.
+    val clearCaches = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
+        if (r.resultCode != android.app.Activity.RESULT_OK) return@rememberLauncherForActivityResult
+        val before = apps.orEmpty().sumOf { it.cacheBytes }
+        scope.launch {
+            apps = withContext(Dispatchers.IO) { loadApps(ctx) }
+            val freed = (before - apps.orEmpty().sumOf { it.cacheBytes }).coerceAtLeast(0)
+            val msg = if (usage) "Đã xóa ${ctx.fmt(freed)} cache trên bộ nhớ chung." else "Đã xóa cache trên bộ nhớ chung."
+            Toast.makeText(ctx, "$msg Cache bên trong app: chạm \"Xóa cache\" ở từng app.", Toast.LENGTH_LONG).show()
+        }
+    }
     val list = apps.orEmpty()
     val maxTotal = list.maxOfOrNull { it.total }?.coerceAtLeast(1) ?: 1
 
     Column(Modifier.fillMaxSize()) {
         TopBar("Ứng dụng", apps?.let { plural(it.size, "ứng dụng") + if (usage) " · ${ctx.fmt(it.sumOf { a -> a.total })}" else "" }, back)
-        LazyColumn(contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        LazyColumn(state = scroll, contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             if (!usage) item {
                 Card(shape = RoundedCornerShape(20.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.tertiaryContainer)) {
                     Column(Modifier.padding(16.dp)) {
@@ -874,8 +887,8 @@ fun AppsScreen(resumes: Int, back: () -> Unit) {
                         Column(Modifier.weight(1f)) {
                             Text("Cache ứng dụng", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
                             Text(
-                                if (usage) "${ctx.fmt(list.sumOf { it.cacheBytes })} trên mọi app. Android sẽ xóa sau khi bạn xác nhận."
-                                else "Android sẽ xóa cache mọi app sau khi bạn xác nhận.",
+                                (if (usage) "${ctx.fmt(list.sumOf { it.cacheBytes })} trên mọi app. " else "") +
+                                    "Nút Xóa dọn cache trên bộ nhớ chung. Cache bên trong app chỉ xóa được trong Cài đặt của app đó (nút \"Xóa cache\" ở từng dòng).",
                                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
@@ -918,6 +931,15 @@ private fun AppRow(a: AppInfo, usage: Boolean, maxTotal: Long, modifier: Modifie
                         "App ${ctx.fmt(a.appBytes)} · Dữ liệu ${ctx.fmt(a.dataBytes)} · Cache ${ctx.fmt(a.cacheBytes)}",
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
+                    // Android has no API for this; App info → Storage → Clear cache is the only way.
+                    if (a.cacheBytes > 0) TextButton(
+                        onClick = {
+                            ctx.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${a.pkg}")))
+                            Toast.makeText(ctx, "Chọn Bộ nhớ và bộ nhớ đệm → Xóa bộ nhớ đệm", Toast.LENGTH_LONG).show()
+                        },
+                        contentPadding = PaddingValues(horizontal = 0.dp, vertical = 0.dp),
+                        modifier = Modifier.height(32.dp),
+                    ) { Text("Xóa cache ${ctx.fmt(a.cacheBytes)}", style = MaterialTheme.typography.labelLarge) }
                 } else {
                     Text(if (a.system) "Cài sẵn" else a.pkg, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }

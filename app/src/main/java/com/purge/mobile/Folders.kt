@@ -1,5 +1,34 @@
 package com.purge.mobile
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.outlined.ContentCopy
+import androidx.compose.material.icons.outlined.ContentPaste
+import androidx.compose.material.icons.outlined.CreateNewFolder
+import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.DriveFileMove
+import androidx.compose.material.icons.outlined.DriveFileRenameOutline
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.TextFieldValue
+import kotlinx.coroutines.launch
 import android.widget.Toast
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -18,6 +47,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -71,18 +101,22 @@ private data class Entry(
 
 private val FolderColor = Color(0xFF00897B)
 
+/** Last listing of each folder: Back shows it at once, so the list keeps its scroll position. */
+private val listingCache = HashMap<String, List<Entry>>()
+
 /**
  * Map of every folder with its size, largest first, hidden folders included. Files and folders can be
  * ticked and deleted by hand (see [Rules.canPick]); a folder goes with everything inside it.
  * [path] "" lists the storage volumes.
  */
 @Composable
-fun FolderScreen(state: CleanerState, path: String, open: (String) -> Unit, up: () -> Unit, delete: (List<Item>) -> Unit, view: (Item, Boolean) -> Unit) {
+fun FolderScreen(state: CleanerState, path: String, scroll: LazyListState, open: (String) -> Unit, up: () -> Unit, delete: (List<Item>) -> Unit, view: (Item, Boolean) -> Unit) {
     val ctx = LocalContext.current
     val haptics = LocalHapticFeedback.current
-    var picked by remember(path) { mutableStateOf(setOf<String>()) }
     val listed = remember(state.found) { state.found.associateBy { it.path } }
-    val entries by produceState<List<Entry>?>(null, path, state.folderSizes) {
+    val scope = rememberCoroutineScope()
+    var naming by remember { mutableStateOf<Naming?>(null) }
+    val entries by produceState(listingCache[path], path, state.folderSizes, state.revision) {
         value = withContext(Dispatchers.IO) {
             if (path.isEmpty()) {
                 state.volumes.map { Entry(it.dir, it.name, true, state.folderSizes[it.dir.path] ?: 0, 0, locked = false, hidden = false, volume = true) }
@@ -100,7 +134,7 @@ fun FolderScreen(state: CleanerState, path: String, open: (String) -> Unit, up: 
                     )
                 }.sortedWith(compareByDescending<Entry> { it.size }.thenBy { it.label.lowercase() })
             }
-        }
+        }.also { listingCache[path] = it }
     }
     val volume = state.volumes.firstOrNull { it.dir.path == path }
     val total = if (path.isEmpty()) state.volumes.sumOf { state.folderSizes[it.dir.path] ?: 0 } else state.folderSizes[path] ?: 0
@@ -112,12 +146,12 @@ fun FolderScreen(state: CleanerState, path: String, open: (String) -> Unit, up: 
     val crumb = if (path.isEmpty() || volume != null) null else state.folderLabel("$path/x")
 
     val list = entries
-    // Only what is still on screen counts: deleted paths drop out when the list reloads after the rescan.
-    val sel = list.orEmpty().filter { it.file.path in picked }.map { it.toItem(listed[it.file.path]) }
+    // Everything ticked, in this folder or others: the bar deletes all of it at once.
+    val sel = state.picked.values.toList()
 
     Column(Modifier.fillMaxSize()) {
         TopBar(title, listOfNotNull(crumb, ctx.fmt(total)).joinToString(" · "), up)
-        LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        LazyColumn(Modifier.weight(1f), state = scroll, contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             if (path.isEmpty() || volume != null) item(key = "hint") {
                 Text(
                     "Mọi thư mục, kể cả thư mục ẩn, lớn nhất trước. Chạm để mở, tick để chọn xóa. " +
@@ -136,9 +170,9 @@ fun FolderScreen(state: CleanerState, path: String, open: (String) -> Unit, up: 
                 else -> items(list, key = { it.file.path }) { e ->
                     val item = listed[e.file.path]
                     FolderRow(
-                        e, total, item, e.file.path in picked, Modifier.animateItem(),
+                        e, total, item, e.file.path in state.picked, Modifier.animateItem(),
                         toggle = {
-                            picked = if (e.file.path in picked) picked - e.file.path else picked + e.file.path
+                            state.togglePicked(e.toItem(item))
                             haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         },
                     ) {
@@ -152,7 +186,131 @@ fun FolderScreen(state: CleanerState, path: String, open: (String) -> Unit, up: 
                 }
             }
         }
-        DeleteBar(sel, delete)
+        val clip = state.clip
+        val here = File(path)
+        if (clip != null) {
+            ClipBar(
+                clip,
+                canPaste = path.isNotEmpty() && FileOps(state.roots).canReceive(here),
+                cancel = { state.clip = null },
+                newFolder = { naming = Naming("Tạo thư mục", "Thư mục mới") { state.newFolder(here, it) } },
+                paste = { scope.launch { state.paste(ctx, here) } },
+            )
+        } else {
+            FolderBar(
+                sel,
+                move = { state.takePicked(move = true) },
+                copy = { state.takePicked(move = false) },
+                rename = {
+                    val item = sel.single()
+                    naming = Naming("Đổi tên", File(item.path).name) { state.rename(ctx, item, it) }
+                },
+                delete = { delete(sel) },
+            )
+        }
+    }
+
+    naming?.let { n -> NameDialog(n) { naming = null } }
+}
+
+/** A name to ask for: dialog title, starting text, and what to do with it (null = done, else the error). */
+private class Naming(val title: String, val initial: String, val submit: suspend (String) -> String?)
+
+@Composable
+private fun NameDialog(n: Naming, dismiss: () -> Unit) {
+    val scope = rememberCoroutineScope()
+    // Select the name without its extension, the part people usually change.
+    val dot = n.initial.lastIndexOf('.').takeIf { it > 0 } ?: n.initial.length
+    var field by remember { mutableStateOf(TextFieldValue(n.initial, TextRange(0, dot))) }
+    var error by remember { mutableStateOf<String?>(null) }
+    val focus = remember { FocusRequester() }
+    LaunchedEffect(Unit) { focus.requestFocus() }
+    fun submit() = scope.launch {
+        val e = n.submit(field.text)
+        if (e == null) dismiss() else error = e
+    }
+    AlertDialog(
+        onDismissRequest = dismiss,
+        title = { Text(n.title) },
+        text = {
+            OutlinedTextField(
+                field, { field = it; error = null },
+                singleLine = true, isError = error != null,
+                supportingText = error?.let { { Text(it) } },
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                keyboardActions = KeyboardActions(onDone = { submit() }),
+                modifier = Modifier.fillMaxWidth().focusRequester(focus),
+            )
+        },
+        confirmButton = { Button(onClick = { submit() }) { Text("Lưu") } },
+        dismissButton = { TextButton(onClick = dismiss) { Text("Hủy") } },
+    )
+}
+
+/** Selection actions in the folder map: move, copy, rename (one item), delete. */
+@Composable
+private fun FolderBar(sel: List<Item>, move: () -> Unit, copy: () -> Unit, rename: () -> Unit, delete: () -> Unit) {
+    var last by remember { mutableStateOf(sel) } // keeps the text while the bar slides away
+    if (sel.isNotEmpty()) last = sel
+    AnimatedVisibility(sel.isNotEmpty(), enter = slideInVertically { it } + fadeIn(), exit = slideOutVertically { it } + fadeOut()) {
+        Surface(tonalElevation = 3.dp, shadowElevation = 12.dp) {
+            Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 12.dp, vertical = 8.dp)) {
+                Row(Modifier.padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text("Đã chọn ${last.size}", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                    Spacer(Modifier.width(8.dp))
+                    AnimatedBytes(last.sumOf { it.size }, MaterialTheme.typography.bodySmall, FontWeight.Normal, MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                Row(Modifier.fillMaxWidth().padding(top = 4.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
+                    BarAction(Icons.Outlined.DriveFileMove, "Di chuyển", onClick = move)
+                    BarAction(Icons.Outlined.ContentCopy, "Sao chép", onClick = copy)
+                    BarAction(Icons.Outlined.DriveFileRenameOutline, "Đổi tên", enabled = last.size == 1, onClick = rename)
+                    BarAction(Icons.Outlined.Delete, "Xóa", tint = MaterialTheme.colorScheme.error, onClick = delete)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun BarAction(icon: ImageVector, label: String, enabled: Boolean = true, tint: Color = MaterialTheme.colorScheme.primary, onClick: () -> Unit) {
+    val c = if (enabled) tint else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
+    Column(
+        Modifier.clip(RoundedCornerShape(12.dp)).clickable(enabled = enabled, onClick = onClick).padding(horizontal = 12.dp, vertical = 6.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Icon(icon, null, tint = c)
+        Text(label, style = MaterialTheme.typography.labelMedium, color = c)
+    }
+}
+
+/** While items wait to be pasted: open the target folder, then paste (or make a folder first). */
+@Composable
+private fun ClipBar(clip: CleanerState.Clip, canPaste: Boolean, cancel: () -> Unit, newFolder: () -> Unit, paste: () -> Unit) {
+    Surface(tonalElevation = 3.dp, shadowElevation = 12.dp, color = MaterialTheme.colorScheme.primaryContainer) {
+        Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 16.dp, vertical = 10.dp)) {
+            Text(
+                "${if (clip.move) "Di chuyển" else "Sao chép"} ${plural(clip.items.size, "mục")} · ${LocalContext.current.fmt(clip.items.sumOf { it.size })}",
+                style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold,
+            )
+            Text(
+                if (canPaste) "Mở thư mục đích rồi bấm Dán vào đây" else "Mở một thư mục để dán vào",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Row(Modifier.fillMaxWidth().padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                TextButton(onClick = cancel) { Text("Hủy") }
+                Spacer(Modifier.weight(1f))
+                TextButton(onClick = newFolder, enabled = canPaste) {
+                    Icon(Icons.Outlined.CreateNewFolder, null, Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Tạo thư mục")
+                }
+                Button(onClick = paste, enabled = canPaste) {
+                    Icon(Icons.Outlined.ContentPaste, null, Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Dán vào đây")
+                }
+            }
+        }
     }
 }
 

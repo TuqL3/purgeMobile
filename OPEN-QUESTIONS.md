@@ -18,3 +18,5 @@
 | Full scan enters hidden app folders but lists only files ≥ 50 MB and duplicates there, as *Check first* | An app may still need a large file in its hidden folder; the user decides, nothing there is pre-selected |
 | In-app preview: images, video, audio, PDF, text; other types open in another app | Office documents and archives cannot be previewed in the app |
 | Folder map deletes any ticked file or folder (recursive) except the volume, standard top-level folders and `Android/data`/`obb` | Ticking e.g. `DCIM/Camera` deletes every photo in it after one confirmation; there is no undo |
+| Move / copy / rename use the same protection as hand delete (no protected folders, nothing into `Android/data`/`obb`); symlinks are not copied | A folder holding symlinks is copied without them |
+| Cross-volume move = copy then delete, no resume | Interrupting it (app killed) leaves the source intact and a partial copy at the target |

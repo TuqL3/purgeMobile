@@ -41,6 +41,15 @@ Any file or folder there can be ticked and deleted by hand (a folder with everyt
 volume itself and the standard top-level folders (DCIM, Download, Pictures, Android…), which are shown as
 protected. Symlinks are removed, never followed.
 
+Ticked items can also be **moved**, **copied** or **renamed** (one item). Move and copy work like cut and
+paste: open the target folder (or create one) and tap *Dán vào đây*. A taken name gets " (1)", a folder
+never goes into itself, and a move to another volume copies first and deletes the source only after every
+byte arrived. Ticks and each folder's scroll position survive going in and out of folders.
+
+**App caches:** Android 8+ lets only system apps clear the cache *inside* other apps. The *Xóa* button
+opens the system dialog, which empties caches in shared storage (`Android/data/*/cache`) and reports what
+was freed; each app row has *Xóa cache*, which opens that app's settings to clear the rest.
+
 Files preview inside the app: images (pinch / double-tap zoom), video and audio with a seek bar, PDF pages,
 and text or log files (first 200 K characters). Tap a thumbnail to preview, or a row for its details
 (folder, date, type, the copy a duplicate matches, whether an APK's app is installed). A listed file can
