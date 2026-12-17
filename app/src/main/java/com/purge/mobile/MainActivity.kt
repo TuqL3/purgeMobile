@@ -1,5 +1,7 @@
 package com.purge.mobile
 
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
@@ -128,34 +130,35 @@ fun Context.fmt(bytes: Long): String = Formatter.formatShortFileSize(this, bytes
 
 // ---------- Theme ----------
 
+// Blue from the logo (#1E4FE0) with its cyan streak as the secondary colour.
 private val LightColors = lightColorScheme(
-    primary = Color(0xFF006C5B), onPrimary = Color.White,
-    primaryContainer = Color(0xFF9EF2DB), onPrimaryContainer = Color(0xFF00201A),
-    secondary = Color(0xFF4A635D), onSecondary = Color.White,
-    secondaryContainer = Color(0xFFCCE8E0), onSecondaryContainer = Color(0xFF06201B),
-    tertiary = Color(0xFF436278), tertiaryContainer = Color(0xFFC9E6FF), onTertiaryContainer = Color(0xFF001E2F),
-    background = Color(0xFFF5FBF8), onBackground = Color(0xFF171D1B),
-    surface = Color(0xFFF5FBF8), onSurface = Color(0xFF171D1B),
-    surfaceVariant = Color(0xFFDBE5E0), onSurfaceVariant = Color(0xFF3F4945),
-    outline = Color(0xFF6F7975), outlineVariant = Color(0xFFBFC9C4),
-    surfaceContainerLowest = Color.White, surfaceContainerLow = Color(0xFFEFF5F2),
-    surfaceContainer = Color(0xFFE9EFEC), surfaceContainerHigh = Color(0xFFE4EAE7),
-    surfaceContainerHighest = Color(0xFFDEE4E1),
+    primary = Color(0xFF1E4FE0), onPrimary = Color.White,
+    primaryContainer = Color(0xFFDCE1FF), onPrimaryContainer = Color(0xFF00164F),
+    secondary = Color(0xFF00677F), onSecondary = Color.White,
+    secondaryContainer = Color(0xFFB8EAFF), onSecondaryContainer = Color(0xFF001F28),
+    tertiary = Color(0xFF00658D), tertiaryContainer = Color(0xFFC6E7FF), onTertiaryContainer = Color(0xFF001E2D),
+    background = Color(0xFFF7F9FF), onBackground = Color(0xFF181B23),
+    surface = Color(0xFFF7F9FF), onSurface = Color(0xFF181B23),
+    surfaceVariant = Color(0xFFE1E2EC), onSurfaceVariant = Color(0xFF44464F),
+    outline = Color(0xFF757780), outlineVariant = Color(0xFFC5C6D0),
+    surfaceContainerLowest = Color.White, surfaceContainerLow = Color(0xFFF1F3FB),
+    surfaceContainer = Color(0xFFEBEDF6), surfaceContainerHigh = Color(0xFFE6E8F0),
+    surfaceContainerHighest = Color(0xFFE0E2EA),
 )
 
 private val DarkColors = darkColorScheme(
-    primary = Color(0xFF82D5C0), onPrimary = Color(0xFF00382E),
-    primaryContainer = Color(0xFF005144), onPrimaryContainer = Color(0xFF9EF2DB),
-    secondary = Color(0xFFB1CCC4), onSecondary = Color(0xFF1C3530),
-    secondaryContainer = Color(0xFF334B45), onSecondaryContainer = Color(0xFFCCE8E0),
-    tertiary = Color(0xFFABCAE4), tertiaryContainer = Color(0xFF2B4A5F), onTertiaryContainer = Color(0xFFC9E6FF),
-    background = Color(0xFF0F1513), onBackground = Color(0xFFDEE4E1),
-    surface = Color(0xFF0F1513), onSurface = Color(0xFFDEE4E1),
-    surfaceVariant = Color(0xFF3F4945), onSurfaceVariant = Color(0xFFBFC9C4),
-    outline = Color(0xFF89938F), outlineVariant = Color(0xFF3F4945),
-    surfaceContainerLowest = Color(0xFF0A0F0E), surfaceContainerLow = Color(0xFF171D1B),
-    surfaceContainer = Color(0xFF1B211F), surfaceContainerHigh = Color(0xFF252B2A),
-    surfaceContainerHighest = Color(0xFF303634),
+    primary = Color(0xFFB6C4FF), onPrimary = Color(0xFF00287D),
+    primaryContainer = Color(0xFF0039B0), onPrimaryContainer = Color(0xFFDCE1FF),
+    secondary = Color(0xFF5FD4FA), onSecondary = Color(0xFF003544),
+    secondaryContainer = Color(0xFF004D61), onSecondaryContainer = Color(0xFFB8EAFF),
+    tertiary = Color(0xFF82CFFF), tertiaryContainer = Color(0xFF004C6C), onTertiaryContainer = Color(0xFFC6E7FF),
+    background = Color(0xFF10131B), onBackground = Color(0xFFE0E2EC),
+    surface = Color(0xFF10131B), onSurface = Color(0xFFE0E2EC),
+    surfaceVariant = Color(0xFF44464F), onSurfaceVariant = Color(0xFFC5C6D0),
+    outline = Color(0xFF8F909A), outlineVariant = Color(0xFF44464F),
+    surfaceContainerLowest = Color(0xFF0B0E15), surfaceContainerLow = Color(0xFF181B23),
+    surfaceContainer = Color(0xFF1C1F27), surfaceContainerHigh = Color(0xFF272A32),
+    surfaceContainerHighest = Color(0xFF31343D),
 )
 
 @Composable
@@ -262,15 +265,15 @@ class CleanerState(val volumes: List<Volume>) {
     /** Bumped after rename / new folder / paste so folder listings reload at once. */
     var revision by mutableIntStateOf(0)
 
-    /** Cut or copied items waiting to be pasted into a folder. */
-    data class Clip(val items: List<Item>, val move: Boolean)
+    /** Items to move or copy, waiting for a destination; [from] is the folder they were picked in. */
+    data class Clip(val items: List<Item>, val move: Boolean, val from: String)
     var clip by mutableStateOf<Clip?>(null)
 
     /** Label and 0..1 while a paste runs. */
     var progress by mutableStateOf<Pair<String, Float>?>(null)
 
-    fun takePicked(move: Boolean) {
-        clip = Clip(picked.values.toList(), move)
+    fun takePicked(move: Boolean, from: String) {
+        clip = Clip(picked.values.toList(), move, from)
         picked = emptyMap()
     }
 
@@ -453,7 +456,13 @@ fun App(resumes: Int) {
             FileViewer(item, item.path in state.selected, viewingSelectable, toggle = { state.toggle(item.path) }) { viewing = null }
         }
     }
-    state.progress?.let { (label, fraction) -> ProgressDialog(label, fraction) }
+    // Destination chooser for move / copy; the transfer runs in this scope so closing the chooser can't cancel it.
+    var lastClip by remember { mutableStateOf(state.clip) }
+    state.clip?.let { lastClip = it }
+    AnimatedVisibility(state.clip != null, enter = slideInVertically { it / 3 } + fadeIn(), exit = slideOutVertically { it / 3 } + fadeOut()) {
+        lastClip?.let { c -> DestinationPicker(state, c) { dest -> scope.launch { state.paste(ctx, dest) } } }
+    }
+    state.progress?.let { (label, fraction) -> ProgressOverlay(label, fraction) }
     DeleteToast(state.toast) { state.toast = null }
     }
 
@@ -557,23 +566,31 @@ fun BoxScope.DeleteToast(result: OpResult?, dismiss: () -> Unit) {
     }
 }
 
-/** Blocking progress while files are copied or moved; nothing else may touch them meanwhile. */
+/**
+ * Progress while files are copied or moved. Drawn inside the window, not as a Dialog: a dialog opened and
+ * closed within a frame (a same-volume move is instant) can hang the render thread. Touches are blocked at
+ * once; the card only appears if the work takes longer than a blink.
+ */
 @Composable
-fun ProgressDialog(label: String, fraction: Float) {
+fun BoxScope.ProgressOverlay(label: String, fraction: Float) {
+    var visible by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { delay(400); visible = true }
     val shown by animateFloatAsState(fraction, label = "progress")
-    AlertDialog(
-        onDismissRequest = {},
-        properties = androidx.compose.ui.window.DialogProperties(dismissOnBackPress = false, dismissOnClickOutside = false),
-        title = { Text(label) },
-        text = {
-            Column {
-                LinearProgressIndicator(progress = { shown }, modifier = Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(50)), drawStopIndicator = {})
-                Spacer(Modifier.height(8.dp))
-                Text("${(shown * 100).toInt()}%", style = MaterialTheme.typography.bodySmall)
+    Box(Modifier.matchParentSize().pointerInput(Unit) { detectTapGestures { } }) {
+        AnimatedVisibility(visible, enter = fadeIn(), exit = fadeOut()) {
+            Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.4f)), contentAlignment = Alignment.Center) {
+                Surface(shape = RoundedCornerShape(28.dp), tonalElevation = 6.dp, modifier = Modifier.padding(32.dp).fillMaxWidth()) {
+                    Column(Modifier.padding(24.dp)) {
+                        Text(label, style = MaterialTheme.typography.titleLarge)
+                        Spacer(Modifier.height(16.dp))
+                        LinearProgressIndicator(progress = { shown }, modifier = Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(50)), drawStopIndicator = {})
+                        Spacer(Modifier.height(8.dp))
+                        Text("${(shown * 100).toInt()}%", style = MaterialTheme.typography.bodySmall)
+                    }
+                }
             }
-        },
-        confirmButton = {},
-    )
+        }
+    }
 }
 
 @Composable

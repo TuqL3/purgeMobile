@@ -303,7 +303,7 @@ fun HomeScreen(state: CleanerState, list: LazyListState, open: (Screen) -> Unit,
             item {
                 Box(Modifier.entrance(4 + Category.entries.size, intro)) {
                     NavCard(
-                        Icons.Outlined.FolderOpen, Color(0xFF00897B), "Tất cả thư mục",
+                        Icons.Outlined.FolderOpen, Color(0xFF2F6BFF), "Tất cả thư mục",
                         "Mọi thư mục trên máy và dung lượng của chúng, kể cả thư mục ẩn.", null,
                         bytes = state.roots.sumOf { state.folderSizes[it.path] ?: 0 },
                         unit = if (state.volumes.size > 1) "${state.volumes.size} bộ nhớ" else "Bộ nhớ trong",
@@ -854,8 +854,7 @@ fun AppsScreen(resumes: Int, scroll: LazyListState, back: () -> Unit) {
         scope.launch {
             apps = withContext(Dispatchers.IO) { loadApps(ctx) }
             val freed = (before - apps.orEmpty().sumOf { it.cacheBytes }).coerceAtLeast(0)
-            val msg = if (usage) "Đã xóa ${ctx.fmt(freed)} cache trên bộ nhớ chung." else "Đã xóa cache trên bộ nhớ chung."
-            Toast.makeText(ctx, "$msg Cache bên trong app: chạm \"Xóa cache\" ở từng app.", Toast.LENGTH_LONG).show()
+            Toast.makeText(ctx, if (usage) "Đã xóa ${ctx.fmt(freed)} cache" else "Đã xóa cache", Toast.LENGTH_SHORT).show()
         }
     }
     val list = apps.orEmpty()
@@ -887,8 +886,7 @@ fun AppsScreen(resumes: Int, scroll: LazyListState, back: () -> Unit) {
                         Column(Modifier.weight(1f)) {
                             Text("Cache ứng dụng", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
                             Text(
-                                (if (usage) "${ctx.fmt(list.sumOf { it.cacheBytes })} trên mọi app. " else "") +
-                                    "Nút Xóa dọn cache trên bộ nhớ chung. Cache bên trong app chỉ xóa được trong Cài đặt của app đó (nút \"Xóa cache\" ở từng dòng).",
+                                if (usage) "${ctx.fmt(list.sumOf { it.cacheBytes })} trên mọi app" else "Dọn cache của mọi app",
                                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
@@ -935,7 +933,7 @@ private fun AppRow(a: AppInfo, usage: Boolean, maxTotal: Long, modifier: Modifie
                     if (a.cacheBytes > 0) TextButton(
                         onClick = {
                             ctx.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${a.pkg}")))
-                            Toast.makeText(ctx, "Chọn Bộ nhớ và bộ nhớ đệm → Xóa bộ nhớ đệm", Toast.LENGTH_LONG).show()
+                            Toast.makeText(ctx, "Bộ nhớ → Xóa bộ nhớ đệm", Toast.LENGTH_SHORT).show()
                         },
                         contentPadding = PaddingValues(horizontal = 0.dp, vertical = 0.dp),
                         modifier = Modifier.height(32.dp),

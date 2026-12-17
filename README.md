@@ -1,6 +1,8 @@
 # Purge Mobile
 
 Android storage cleaner inspired by [Purge for macOS](https://github.com/jithin-sabu/purge-app).
+<img src="docs/logo.png" width="96" align="right">
+
 Kotlin + Jetpack Compose, single activity. Only AndroidX libraries. The interface is in Vietnamese.
 
 | Home | Junk | Duplicates | Apps |
@@ -11,9 +13,9 @@ Kotlin + Jetpack Compose, single activity. Only AndroidX libraries. The interfac
 |---|---|---|---|
 | <img src="docs/preview.png" width="200"> | <img src="docs/confirm.png" width="200"> | <img src="docs/freed.png" width="200"> | <img src="docs/home-dark.png" width="200"> |
 
-| All folders | PDF preview |
-|---|---|
-| <img src="docs/folders.png" width="200"> | <img src="docs/preview-pdf.png" width="200"> |
+| All folders | Move / copy | PDF preview |
+|---|---|---|
+| <img src="docs/folders.png" width="200"> | <img src="docs/move.png" width="200"> | <img src="docs/preview-pdf.png" width="200"> |
 
 Screenshots are from an Android 15 emulator with sample files.
 
@@ -41,8 +43,9 @@ Any file or folder there can be ticked and deleted by hand (a folder with everyt
 volume itself and the standard top-level folders (DCIM, Download, Pictures, Android…), which are shown as
 protected. Symlinks are removed, never followed.
 
-Ticked items can also be **moved**, **copied** or **renamed** (one item). Move and copy work like cut and
-paste: open the target folder (or create one) and tap *Dán vào đây*. A taken name gets " (1)", a folder
+Ticked items can also be **moved**, **copied** or **renamed** (one item). Move and copy open a destination
+chooser: folders only, shortcuts to Download / Documents / Pictures / DCIM / Music / Movies, the current
+path with a way up, and *Tạo thư mục*; then *Di chuyển vào đây* / *Sao chép vào đây*. A taken name gets " (1)", a folder
 never goes into itself, and a move to another volume copies first and deletes the source only after every
 byte arrived. Ticks and each folder's scroll position survive going in and out of folders.
 

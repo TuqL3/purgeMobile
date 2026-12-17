@@ -56,7 +56,7 @@ enum class FileKind(val icon: ImageVector, val color: Color, val previewable: Bo
     APK(Icons.Outlined.Android, Color(0xFF43A047), previewable = true),
     ARCHIVE(Icons.Outlined.FolderZip, Color(0xFF6D4C41)),
     DOCUMENT(Icons.Outlined.Description, Color(0xFF3949AB)),
-    TEMP(Icons.Outlined.HourglassEmpty, Color(0xFF00897B)),
+    TEMP(Icons.Outlined.HourglassEmpty, Color(0xFF0091EA)),
     FOLDER(Icons.Outlined.Folder, Color(0xFF8D6E63)),
     OTHER(Icons.Outlined.FilePresent, Color(0xFF546E7A)),
 }
