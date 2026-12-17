@@ -21,6 +21,9 @@ class RulesTest {
         assertEquals(Category.OLD_DOWNLOADS, Rules.classify("Download/a.pdf", 10, now - 100 * day, now)?.category)
         assertEquals(Category.LARGE, Rules.classify("Movies/a.mp4", Rules.LARGE_BYTES, now, now)?.category)
         assertNull(Rules.classify("Documents/a.pdf", 10, now, now))
+        assertNull(Rules.classify("Pictures/.thumbnails/.nomedia", 0, 0, now)) // keeps thumbnails out of the gallery
+        assertEquals(Category.JUNK, Rules.classify("DCIM/.thumbnails/.thumbdata4--1967290299", 10, now, now)?.category)
+        assertNull(Rules.emptyFolder("DCIM/.thumbnails"))
     }
 
     @Test
@@ -39,6 +42,8 @@ class RulesTest {
         assertFalse(Rules.isDeletable(root, File(root, "Download")))
         assertFalse(Rules.isDeletable(root, File(root, "Download/../..")))
         assertFalse(Rules.isDeletable(root, root))
+        val nomedia = File(root, "DCIM/.thumbnails/.nomedia").apply { parentFile!!.mkdirs(); writeText("") }
+        assertFalse(Rules.isDeletable(root, nomedia))
         root.deleteRecursively()
     }
 

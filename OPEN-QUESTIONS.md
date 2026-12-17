@@ -10,3 +10,7 @@
 | `.log` files in shared storage are safe to delete | An app that reads its own old log from shared storage loses it |
 | Other apps' caches cannot be cleared one by one on Android 11+ without root | Only the system "clear all caches" dialog and per-app Info screen are offered |
 | Not covered from Purge-mac: scheduled cleaning, history, exclusions, sort options, search | Add if needed |
+| Releases are signed with the debug key in `~/.android/debug.keystore` on this Mac | Losing that file, or building on another machine, gives a different key: Android refuses the update and users must uninstall first. A release keystore fixes this |
+| Update = browser download + manual install (no `REQUEST_INSTALL_PACKAGES`) | Users who don't open the download stay on the old version |
+| `material-icons-extended` for ~25 icons instead of hand-written vectors | Debug APK is ~64 MB; release is ~1.8 MB after R8. If R8 is ever disabled, release grows the same way |
+| Apps list shows preinstalled apps only if they have a launcher icon | Background-only system apps using lots of space are not shown |

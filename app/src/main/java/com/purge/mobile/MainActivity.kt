@@ -1,25 +1,20 @@
 package com.purge.mobile
 
-import android.app.AppOpsManager
-import android.app.usage.StorageStatsManager
 import android.content.Context
 import android.content.Intent
-import android.content.pm.ApplicationInfo
 import android.media.MediaScannerConnection
 import android.net.Uri
 import android.os.Bundle
 import android.os.Environment
-import android.os.Process
-import android.os.StatFs
-import android.os.storage.StorageManager
 import android.provider.Settings
 import android.text.format.Formatter
 import android.widget.Toast
 import androidx.activity.ComponentActivity
-import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
-import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.clickable
+import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.background
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -29,20 +24,32 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.DeleteForever
+import androidx.compose.material.icons.outlined.FolderOpen
+import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.Shield
+import androidx.compose.material.icons.outlined.SystemUpdate
+import androidx.compose.material.icons.outlined.TaskAlt
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.Checkbox
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.ScrollableTabRow
-import androidx.compose.material3.Tab
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -53,9 +60,12 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
@@ -69,11 +79,8 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setContent {
-            MaterialTheme {
-                Scaffold { pad -> Box(Modifier.padding(pad)) { App(resumes) } }
-            }
-        }
+        enableEdgeToEdge()
+        setContent { PurgeTheme { App(resumes) } }
     }
 
     override fun onResume() {
@@ -82,251 +89,259 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-private fun Context.fmt(bytes: Long): String = Formatter.formatShortFileSize(this, bytes)
+fun Context.fmt(bytes: Long): String = Formatter.formatShortFileSize(this, bytes)
 
-private val TABS = Category.entries.map { it.title } + "Apps"
+// ---------- Theme ----------
+
+private val LightColors = lightColorScheme(
+    primary = Color(0xFF006C5B), onPrimary = Color.White,
+    primaryContainer = Color(0xFF9EF2DB), onPrimaryContainer = Color(0xFF00201A),
+    secondary = Color(0xFF4A635D), onSecondary = Color.White,
+    secondaryContainer = Color(0xFFCCE8E0), onSecondaryContainer = Color(0xFF06201B),
+    tertiary = Color(0xFF436278), tertiaryContainer = Color(0xFFC9E6FF), onTertiaryContainer = Color(0xFF001E2F),
+    background = Color(0xFFF5FBF8), onBackground = Color(0xFF171D1B),
+    surface = Color(0xFFF5FBF8), onSurface = Color(0xFF171D1B),
+    surfaceVariant = Color(0xFFDBE5E0), onSurfaceVariant = Color(0xFF3F4945),
+    outline = Color(0xFF6F7975), outlineVariant = Color(0xFFBFC9C4),
+    surfaceContainerLowest = Color.White, surfaceContainerLow = Color(0xFFEFF5F2),
+    surfaceContainer = Color(0xFFE9EFEC), surfaceContainerHigh = Color(0xFFE4EAE7),
+    surfaceContainerHighest = Color(0xFFDEE4E1),
+)
+
+private val DarkColors = darkColorScheme(
+    primary = Color(0xFF82D5C0), onPrimary = Color(0xFF00382E),
+    primaryContainer = Color(0xFF005144), onPrimaryContainer = Color(0xFF9EF2DB),
+    secondary = Color(0xFFB1CCC4), onSecondary = Color(0xFF1C3530),
+    secondaryContainer = Color(0xFF334B45), onSecondaryContainer = Color(0xFFCCE8E0),
+    tertiary = Color(0xFFABCAE4), tertiaryContainer = Color(0xFF2B4A5F), onTertiaryContainer = Color(0xFFC9E6FF),
+    background = Color(0xFF0F1513), onBackground = Color(0xFFDEE4E1),
+    surface = Color(0xFF0F1513), onSurface = Color(0xFFDEE4E1),
+    surfaceVariant = Color(0xFF3F4945), onSurfaceVariant = Color(0xFFBFC9C4),
+    outline = Color(0xFF89938F), outlineVariant = Color(0xFF3F4945),
+    surfaceContainerLowest = Color(0xFF0A0F0E), surfaceContainerLow = Color(0xFF171D1B),
+    surfaceContainer = Color(0xFF1B211F), surfaceContainerHigh = Color(0xFF252B2A),
+    surfaceContainerHighest = Color(0xFF303634),
+)
+
+@Composable
+fun PurgeTheme(content: @Composable () -> Unit) =
+    MaterialTheme(colorScheme = if (isSystemInDarkTheme()) DarkColors else LightColors, content = content)
+
+@Composable
+fun Safety.color(): Color {
+    val dark = isSystemInDarkTheme()
+    return when (this) {
+        Safety.SAFE -> if (dark) Color(0xFF81C995) else Color(0xFF1E7B34)
+        Safety.CHECK -> if (dark) Color(0xFFFFB960) else Color(0xFF9A5B00)
+    }
+}
+
+// ---------- State ----------
+
+class CleanerState(val root: File) {
+    var found by mutableStateOf(emptyList<Item>())
+        private set
+    var scanning by mutableStateOf(false)
+        private set
+    var scannedFiles by mutableIntStateOf(0)
+        private set
+    var selected by mutableStateOf(emptySet<String>())
+
+    fun toggle(path: String) {
+        selected = if (path in selected) selected - path else selected + path
+    }
+
+    fun inCategory(c: Category) = found.filter { it.verdict.category == c }
+
+    suspend fun scan() {
+        if (scanning) return
+        scanning = true
+        scannedFiles = 0
+        selected = emptySet()
+        try {
+            found = withContext(Dispatchers.IO) { Scanner(root).scan { scannedFiles = it } }
+        } finally {
+            scanning = false
+        }
+    }
+
+    suspend fun delete(ctx: Context, items: List<Item>): Pair<Int, Long> {
+        val result = withContext(Dispatchers.IO) { Scanner(root).delete(items) }
+        // Let the gallery / MediaStore forget deleted files.
+        MediaScannerConnection.scanFile(ctx, items.map { it.path }.toTypedArray(), null, null)
+        found = withContext(Dispatchers.IO) { found.filter { File(it.path).exists() } }
+        selected = selected - items.map { it.path }.toSet()
+        return result
+    }
+}
+
+sealed interface Screen {
+    data object Home : Screen
+    data object Apps : Screen
+    data class Files(val category: Category) : Screen
+}
+
+// ---------- App shell ----------
 
 @Composable
 fun App(resumes: Int) {
     val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val snackbar = remember { SnackbarHostState() }
+    val state = remember { CleanerState(Environment.getExternalStorageDirectory()) }
     val allFiles = remember(resumes) { Environment.isExternalStorageManager() }
-    if (allFiles) {
-        Cleaner(resumes)
-        return
+    var screen by remember { mutableStateOf<Screen>(Screen.Home) }
+    var pending by remember { mutableStateOf<List<Item>?>(null) }
+    var update by remember { mutableStateOf<Update?>(null) }
+    val homeList = rememberLazyListState() // kept here so Back returns to the same scroll position
+
+    LaunchedEffect(Unit) { update = withContext(Dispatchers.IO) { Updater.check(BuildConfig.VERSION_NAME) } }
+    LaunchedEffect(allFiles) { if (allFiles && state.found.isEmpty()) state.scan() }
+    BackHandler(enabled = screen != Screen.Home) { screen = Screen.Home }
+
+    Scaffold(snackbarHost = { SnackbarHost(snackbar) }) { pad ->
+        Column(Modifier.padding(pad).fillMaxSize()) {
+            update?.let { UpdateBanner(it) { update = null } }
+            Box(Modifier.weight(1f)) {
+                if (!allFiles) {
+                    PermissionScreen()
+                } else {
+                    when (val s = screen) {
+                        Screen.Home -> HomeScreen(
+                            state,
+                            homeList,
+                            open = { screen = it },
+                            cleanSafe = { pending = state.found.filter { it.verdict.safety == Safety.SAFE } },
+                            rescan = { scope.launch { state.scan() } },
+                        )
+                        Screen.Apps -> AppsScreen(resumes, back = { screen = Screen.Home })
+                        is Screen.Files -> FilesScreen(state, s.category, back = { screen = Screen.Home }, delete = { pending = it })
+                    }
+                }
+            }
+        }
     }
-    Column(Modifier.fillMaxSize().padding(24.dp), verticalArrangement = Arrangement.Center) {
-        Text("Purge needs \"All files access\"", style = MaterialTheme.typography.headlineSmall)
+
+    pending?.let { items ->
+        ConfirmDelete(
+            items,
+            onDismiss = { pending = null },
+            onConfirm = {
+                pending = null
+                scope.launch {
+                    val (n, bytes) = state.delete(ctx, items)
+                    val skipped = if (n < items.size) " · ${items.size - n} skipped" else ""
+                    snackbar.showSnackbar("Freed ${ctx.fmt(bytes)} · ${plural(n, "item")} deleted$skipped")
+                }
+            },
+        )
+    }
+}
+
+@Composable
+fun ConfirmDelete(items: List<Item>, onDismiss: () -> Unit, onConfirm: () -> Unit) {
+    val ctx = LocalContext.current
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        icon = { Icon(Icons.Outlined.DeleteForever, contentDescription = null, tint = MaterialTheme.colorScheme.error) },
+        title = { Text("Delete ${plural(items.size, "item")}?") },
+        text = {
+            Column {
+                Text("${ctx.fmt(items.sumOf { it.size })} will be freed.", style = MaterialTheme.typography.bodyLarge)
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    "Deleted permanently. Android has no trash for these files.",
+                    color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall,
+                )
+                Spacer(Modifier.height(12.dp))
+                items.take(6).forEach {
+                    Row(Modifier.padding(vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
+                        FileThumb(it, 28.dp)
+                        Spacer(Modifier.width(10.dp))
+                        Text(File(it.path).name, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                        Text(if (it.verdict.category == Category.EMPTY_FOLDERS) "Empty" else ctx.fmt(it.size), style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+                if (items.size > 6) {
+                    Text("…and ${items.size - 6} more", style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 4.dp))
+                }
+            }
+        },
+        confirmButton = {
+            Button(onClick = onConfirm, colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)) {
+                Text("Delete")
+            }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
+}
+
+@Composable
+fun UpdateBanner(u: Update, dismiss: () -> Unit) {
+    val ctx = LocalContext.current
+    Surface(color = MaterialTheme.colorScheme.tertiaryContainer, modifier = Modifier.fillMaxWidth()) {
+        Row(Modifier.padding(start = 16.dp, end = 8.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Outlined.SystemUpdate, contentDescription = null, tint = MaterialTheme.colorScheme.onTertiaryContainer)
+            Spacer(Modifier.width(12.dp))
+            Text(
+                "Version ${u.version} is available", Modifier.weight(1f),
+                color = MaterialTheme.colorScheme.onTertiaryContainer, style = MaterialTheme.typography.bodyMedium,
+            )
+            TextButton(onClick = dismiss) { Text("Later") }
+            // shortcut: the browser downloads the APK and the user taps it to install; switch to
+            // DownloadManager + PackageInstaller if a one-tap in-app install is needed.
+            Button(onClick = {
+                runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(u.apkUrl))) }
+                    .onFailure { Toast.makeText(ctx, "No browser to download the update", Toast.LENGTH_LONG).show() }
+            }) { Text("Update") }
+        }
+    }
+}
+
+@Composable
+fun PermissionScreen() {
+    val ctx = LocalContext.current
+    Column(
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(28.dp),
+        verticalArrangement = Arrangement.Center,
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Box(
+            Modifier.size(104.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primaryContainer),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(Icons.Outlined.FolderOpen, null, Modifier.size(52.dp), tint = MaterialTheme.colorScheme.onPrimaryContainer)
+        }
+        Spacer(Modifier.height(24.dp))
+        Text(
+            "Allow access to your files", style = MaterialTheme.typography.headlineSmall,
+            fontWeight = FontWeight.Bold, textAlign = TextAlign.Center,
+        )
         Spacer(Modifier.height(8.dp))
         Text(
-            "It scans shared storage for junk, large and duplicate files. Nothing is deleted " +
-                "without your confirmation. Android/data, Android/obb and hidden app folders are never touched."
+            "Purge needs \u201cAll files access\u201d to find junk, large and duplicate files.",
+            style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-        Spacer(Modifier.height(16.dp))
-        Button(onClick = {
-            ctx.startActivity(
-                Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:${ctx.packageName}"))
-            )
-        }) { Text("Grant access") }
-    }
-}
-
-@Composable
-fun Cleaner(resumes: Int) {
-    val ctx = LocalContext.current
-    val scope = rememberCoroutineScope()
-    val root = remember { Environment.getExternalStorageDirectory() }
-    var found by remember { mutableStateOf(emptyList<Item>()) }
-    var scanning by remember { mutableStateOf(false) }
-    var progress by remember { mutableStateOf("") }
-    var selected by remember { mutableStateOf(emptySet<String>()) }
-    var tab by remember { mutableIntStateOf(0) }
-    var filter by remember { mutableStateOf<Safety?>(null) }
-    var confirm by remember { mutableStateOf(false) }
-
-    fun scan() = scope.launch {
-        scanning = true
-        selected = emptySet()
-        found = withContext(Dispatchers.IO) { Scanner(root).scan { progress = it } }
-        scanning = false
-    }
-    LaunchedEffect(Unit) { scan() }
-
-    Column(Modifier.fillMaxSize()) {
-        Overview(root, found)
-        ScrollableTabRow(selectedTabIndex = tab, edgePadding = 8.dp) {
-            TABS.forEachIndexed { i, title ->
-                val count = Category.entries.getOrNull(i)?.let { c -> found.count { it.verdict.category == c } }
-                Tab(selected = tab == i, onClick = { tab = i }, text = { Text(if (count == null) title else "$title ($count)") })
-            }
-        }
-        val cat = Category.entries.getOrNull(tab)
-        if (cat == null) {
-            AppsTab(resumes)
-        } else {
-            Row(Modifier.padding(horizontal = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf(null to "All", Safety.SAFE to Safety.SAFE.label, Safety.CHECK to Safety.CHECK.label).forEach { (s, label) ->
-                    FilterChip(selected = filter == s, onClick = { filter = s }, label = { Text(label) })
-                }
-            }
-            if (scanning) {
-                LinearProgressIndicator(Modifier.fillMaxWidth())
-                Text(
-                    "Scanning $progress", Modifier.padding(horizontal = 8.dp),
-                    maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall,
-                )
-            }
-            val shown = found
-                .filter { it.verdict.category == cat && (filter == null || it.verdict.safety == filter) }
-                .sortedByDescending { it.size }
-            LazyColumn(Modifier.weight(1f)) {
-                if (shown.isEmpty() && !scanning) item { Text("Nothing here.", Modifier.padding(16.dp)) }
-                items(shown, key = { it.path }) { item ->
-                    ItemRow(item, item.path in selected, root) {
-                        selected = if (item.path in selected) selected - item.path else selected + item.path
-                    }
-                }
-            }
-            val sel = found.filter { it.path in selected }
-            Row(Modifier.fillMaxWidth().padding(8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(onClick = { scan() }, enabled = !scanning) { Text("Rescan") }
-                OutlinedButton(
-                    onClick = { selected = found.filter { it.verdict.safety == Safety.SAFE }.map { it.path }.toSet() },
-                    enabled = !scanning,
-                ) { Text("Select safe") }
-                Button(onClick = { confirm = true }, enabled = sel.isNotEmpty() && !scanning) {
-                    Text("Clean ${sel.size} · ${ctx.fmt(sel.sumOf { it.size })}")
-                }
-            }
-            if (confirm) {
-                AlertDialog(
-                    onDismissRequest = { confirm = false },
-                    title = { Text("Delete ${sel.size} items (${ctx.fmt(sel.sumOf { it.size })})?") },
-                    text = {
-                        Column {
-                            Text("Files are deleted permanently. Android has no trash for them.")
-                            Spacer(Modifier.height(8.dp))
-                            sel.take(15).forEach {
-                                Text(
-                                    it.path.removePrefix(root.path + "/"), maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall,
-                                )
-                            }
-                            if (sel.size > 15) Text("…and ${sel.size - 15} more", style = MaterialTheme.typography.bodySmall)
-                        }
-                    },
-                    confirmButton = {
-                        TextButton(onClick = {
-                            confirm = false
-                            scope.launch {
-                                val (n, bytes) = withContext(Dispatchers.IO) { Scanner(root).delete(sel) }
-                                // Let the gallery / MediaStore forget deleted files.
-                                MediaScannerConnection.scanFile(ctx, sel.map { it.path }.toTypedArray(), null, null)
-                                found = withContext(Dispatchers.IO) { found.filter { File(it.path).exists() } }
-                                selected = emptySet()
-                                val skipped = if (n < sel.size) ", skipped ${sel.size - n}" else ""
-                                Toast.makeText(ctx, "Deleted $n, freed ${ctx.fmt(bytes)}$skipped", Toast.LENGTH_LONG).show()
-                            }
-                        }) { Text("Delete") }
-                    },
-                    dismissButton = { TextButton(onClick = { confirm = false }) { Text("Cancel") } },
-                )
-            }
-        }
-    }
-}
-
-@Composable
-fun Overview(root: File, found: List<Item>) {
-    val ctx = LocalContext.current
-    val stat = remember(found) { StatFs(root.path) }
-    val total = stat.totalBytes
-    val free = stat.availableBytes
-    Column(Modifier.padding(16.dp)) {
-        Text("Storage", style = MaterialTheme.typography.titleLarge)
-        LinearProgressIndicator(
-            progress = { (total - free).toFloat() / total },
-            modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
-        )
-        Text("${ctx.fmt(total - free)} used of ${ctx.fmt(total)} · ${ctx.fmt(free)} free")
-        Text(
-            "Found ${ctx.fmt(found.sumOf { it.size })} to review · " +
-                "${ctx.fmt(found.filter { it.verdict.safety == Safety.SAFE }.sumOf { it.size })} safe to clean",
-            style = MaterialTheme.typography.bodySmall,
-        )
-    }
-}
-
-@Composable
-fun ItemRow(item: Item, checked: Boolean, root: File, toggle: () -> Unit) {
-    val ctx = LocalContext.current
-    Row(
-        Modifier.fillMaxWidth().clickable(onClick = toggle).padding(horizontal = 8.dp, vertical = 6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Checkbox(checked, onCheckedChange = { toggle() })
-        Column(Modifier.weight(1f)) {
-            Text(File(item.path).name, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(
-                item.path.removePrefix(root.path + "/"), maxLines = 1,
-                overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall,
-            )
-            Text(
-                "${item.verdict.safety.label} · ${item.verdict.reason}",
-                style = MaterialTheme.typography.bodySmall,
-                color = if (item.verdict.safety == Safety.SAFE) Color(0xFF2E7D32) else Color(0xFFB26A00),
-            )
-        }
-        Text(ctx.fmt(item.size))
-    }
-}
-
-data class AppInfo(val pkg: String, val label: String, val appBytes: Long, val dataBytes: Long, val cacheBytes: Long) {
-    val total get() = appBytes + dataBytes
-}
-
-fun hasUsageAccess(ctx: Context): Boolean =
-    ctx.getSystemService(AppOpsManager::class.java)
-        .unsafeCheckOpNoThrow(AppOpsManager.OPSTR_GET_USAGE_STATS, Process.myUid(), ctx.packageName) ==
-        AppOpsManager.MODE_ALLOWED
-
-/** User-installed apps. Sizes are 0 until usage access is granted. */
-fun loadApps(ctx: Context): List<AppInfo> {
-    val pm = ctx.packageManager
-    val stats = ctx.getSystemService(StorageStatsManager::class.java)
-    return pm.getInstalledApplications(0)
-        .filter { (it.flags and ApplicationInfo.FLAG_SYSTEM) == 0 && it.packageName != ctx.packageName }
-        .map { ai ->
-            val s = runCatching { stats.queryStatsForPackage(ai.storageUuid, ai.packageName, Process.myUserHandle()) }.getOrNull()
-            // StorageStats.dataBytes includes the cache; split them for display.
-            val cache = s?.cacheBytes ?: 0
-            AppInfo(ai.packageName, pm.getApplicationLabel(ai).toString(), s?.appBytes ?: 0, (s?.dataBytes ?: 0) - cache, cache)
-        }
-        .sortedWith(compareByDescending<AppInfo> { it.total + it.cacheBytes }.thenBy { it.label.lowercase() })
-}
-
-@Composable
-fun AppsTab(resumes: Int) {
-    val ctx = LocalContext.current
-    val usage = remember(resumes) { hasUsageAccess(ctx) }
-    var apps by remember { mutableStateOf<List<AppInfo>?>(null) }
-    LaunchedEffect(resumes) { apps = withContext(Dispatchers.IO) { loadApps(ctx) } }
-    // Android 11+ only lets the system clear other apps' caches; this opens its confirmation dialog.
-    val clearCaches = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {}
-
-    Column {
-        if (!usage) {
-            Button(onClick = { ctx.startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS)) }, Modifier.padding(8.dp)) {
-                Text("Grant usage access to see app sizes")
-            }
-        }
-        OutlinedButton(
+        Spacer(Modifier.height(28.dp))
+        Bullet(Icons.Outlined.Search, "Scans Download, DCIM, Pictures, Movies, Documents and other shared folders")
+        Bullet(Icons.Outlined.Shield, "Never opens Android/data, Android/obb or hidden app folders")
+        Bullet(Icons.Outlined.TaskAlt, "Nothing is deleted until you review it and confirm")
+        Spacer(Modifier.height(32.dp))
+        Button(
             onClick = {
-                runCatching { clearCaches.launch(Intent(StorageManager.ACTION_CLEAR_APP_CACHE)) }
-                    .onFailure { Toast.makeText(ctx, "This device does not offer clearing all caches", Toast.LENGTH_LONG).show() }
+                ctx.startActivity(Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:${ctx.packageName}")))
             },
-            modifier = Modifier.padding(horizontal = 8.dp),
-        ) {
-            Text(if (usage) "Clear all app caches (${ctx.fmt(apps.orEmpty().sumOf { it.cacheBytes })})" else "Clear all app caches")
-        }
-        if (apps == null) LinearProgressIndicator(Modifier.fillMaxWidth())
-        LazyColumn {
-            items(apps.orEmpty(), key = { it.pkg }) { a ->
-                Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text(a.label, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text(
-                            if (usage) "App ${ctx.fmt(a.appBytes)} · Data ${ctx.fmt(a.dataBytes)} · Cache ${ctx.fmt(a.cacheBytes)}" else a.pkg,
-                            style = MaterialTheme.typography.bodySmall,
-                        )
-                    }
-                    TextButton(onClick = {
-                        ctx.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${a.pkg}")))
-                    }) { Text("Info") }
-                    TextButton(onClick = {
-                        ctx.startActivity(Intent(Intent.ACTION_DELETE, Uri.parse("package:${a.pkg}")))
-                    }) { Text("Uninstall") }
-                }
-            }
-        }
+            modifier = Modifier.fillMaxWidth().height(52.dp),
+        ) { Text("Grant access") }
+    }
+}
+
+@Composable
+private fun Bullet(icon: ImageVector, text: String) {
+    Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+        Spacer(Modifier.width(16.dp))
+        Text(text, style = MaterialTheme.typography.bodyMedium)
     }
 }

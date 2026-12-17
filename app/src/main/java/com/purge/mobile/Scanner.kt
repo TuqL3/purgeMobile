@@ -55,10 +55,16 @@ object Rules {
         rel != "Android" && !rel.startsWith("Android/") &&
             (!nameOf(rel).startsWith(".") || rel in THUMB_DIRS)
 
-    fun isHiddenFile(rel: String) = nameOf(rel).startsWith(".") && parentOf(rel) !in THUMB_DIRS
+    /** Hidden files belong to apps. In thumbnail caches only the cache files themselves are fair game:
+     *  .nomedia keeps those thumbnails out of the gallery and is never touched. */
+    fun isHiddenFile(rel: String): Boolean {
+        val name = nameOf(rel)
+        return name == ".nomedia" || (name.startsWith(".") && parentOf(rel) !in THUMB_DIRS)
+    }
 
     /** [rel] is relative to the storage root, e.g. "Download/a.apk". First matching rule wins. */
     fun classify(rel: String, size: Long, modified: Long, now: Long): Verdict? {
+        if (isHiddenFile(rel)) return null
         val ext = nameOf(rel).substringAfterLast('.', "").lowercase()
         val age = now - modified
         return when {
@@ -79,7 +85,7 @@ object Rules {
     }
 
     fun emptyFolder(rel: String): Verdict? =
-        if (rel in STANDARD_DIRS) null else Verdict(Category.EMPTY_FOLDERS, Safety.SAFE, "Empty folder")
+        if (rel in STANDARD_DIRS || nameOf(rel).startsWith(".")) null else Verdict(Category.EMPTY_FOLDERS, Safety.SAFE, "Empty folder")
 
     /** Re-checked right before every delete: inside root, reachable by the scanner, not a standard folder. */
     fun isDeletable(root: File, target: File): Boolean {
@@ -98,7 +104,8 @@ class Scanner(private val root: File, private val now: Long = System.currentTime
 
     private fun rel(f: File) = f.path.removePrefix(root.path).trimStart('/')
 
-    fun scan(onProgress: (String) -> Unit = {}): List<Item> {
+    /** [onProgress] gets the number of files checked so far. */
+    fun scan(onProgress: (Int) -> Unit = {}): List<Item> {
         val items = mutableListOf<Item>()
         val dupCandidates = mutableListOf<File>()
         val stack = ArrayDeque(listOf(root))
@@ -121,9 +128,10 @@ class Scanner(private val root: File, private val now: Long = System.currentTime
                 val v = Rules.classify(r, size, f.lastModified(), now)
                 if (v != null) items += Item(f.path, size, f.lastModified(), v)
                 if (v?.category != Category.JUNK && size >= Rules.DUP_MIN_BYTES) dupCandidates += f
-                if (++seen % 500 == 0) onProgress(r)
+                if (++seen % 200 == 0) onProgress(seen)
             }
         }
+        onProgress(seen)
         val dups = duplicates(dupCandidates)
         val dupPaths = dups.map { it.path }.toSet()
         return items.filterNot { it.path in dupPaths } + dups
