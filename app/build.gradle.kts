@@ -12,8 +12,8 @@ android {
         applicationId = "com.purge.mobile"
         minSdk = 30 // Android 11: All files access + system "clear all app caches" dialog
         targetSdk = 35
-        versionCode = 2
-        versionName = "0.2"
+        versionCode = 3
+        versionName = "0.3"
     }
     buildTypes {
         release {
@@ -40,5 +40,7 @@ dependencies {
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.material:material-icons-extended")
     implementation("androidx.activity:activity-compose:1.9.3")
+    // Already pulled in by activity; declared because FileProvider is used directly.
+    implementation("androidx.core:core:1.13.1")
     testImplementation("junit:junit:4.13.2")
 }

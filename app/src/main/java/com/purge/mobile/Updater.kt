@@ -1,6 +1,7 @@
 package com.purge.mobile
 
 import org.json.JSONObject
+import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
 
@@ -21,6 +22,40 @@ object Updater {
             if (x != y) return x > y
         }
         return false
+    }
+
+    /**
+     * Streams [url] into [dest] through a temporary ".part" file, reporting progress 0..1 when the size is
+     * known. Throws on an HTTP error or a short download, so a half-written APK is never left at [dest].
+     */
+    fun download(url: String, dest: File, onProgress: (Float) -> Unit = {}) {
+        val conn = URL(url).openConnection()
+        conn.connectTimeout = 15_000
+        conn.readTimeout = 30_000
+        if (conn is HttpURLConnection && conn.responseCode != HttpURLConnection.HTTP_OK) {
+            error("Server answered ${conn.responseCode}")
+        }
+        val total = conn.contentLengthLong
+        val part = File(dest.path + ".part")
+        conn.getInputStream().use { input ->
+            part.outputStream().use { out ->
+                val buf = ByteArray(1 shl 16)
+                var done = 0L
+                while (true) {
+                    val n = input.read(buf)
+                    if (n < 0) break
+                    out.write(buf, 0, n)
+                    done += n
+                    if (total > 0) onProgress(done.toFloat() / total)
+                }
+            }
+        }
+        if (total > 0 && part.length() != total) {
+            part.delete()
+            error("Download stopped early")
+        }
+        dest.delete()
+        if (!part.renameTo(dest)) error("Could not save the update")
     }
 
     /** Null when up to date, offline, rate-limited, or the release has no APK. */

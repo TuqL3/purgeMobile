@@ -37,7 +37,25 @@ import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material.icons.outlined.SystemUpdate
 import androidx.compose.material.icons.outlined.TaskAlt
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.core.content.FileProvider
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -145,7 +163,14 @@ class CleanerState(val root: File) {
         private set
     var scannedFiles by mutableIntStateOf(0)
         private set
+    var scanDir by mutableStateOf("")
+        private set
     var selected by mutableStateOf(emptySet<String>())
+    /** Bytes freed by the last delete; drives the "Freed" card. Reset by a new scan. */
+    var lastFreed by mutableLongStateOf(0L)
+        private set
+    /** The staggered entrance on Home plays once per launch, not on every Back. */
+    var introDone by mutableStateOf(false)
 
     fun toggle(path: String) {
         selected = if (path in selected) selected - path else selected + path
@@ -157,9 +182,16 @@ class CleanerState(val root: File) {
         if (scanning) return
         scanning = true
         scannedFiles = 0
+        scanDir = ""
+        lastFreed = 0
         selected = emptySet()
         try {
-            found = withContext(Dispatchers.IO) { Scanner(root).scan { scannedFiles = it } }
+            found = withContext(Dispatchers.IO) {
+                Scanner(root).scan { n, dir ->
+                    scannedFiles = n
+                    scanDir = dir
+                }
+            }
         } finally {
             scanning = false
         }
@@ -171,6 +203,7 @@ class CleanerState(val root: File) {
         MediaScannerConnection.scanFile(ctx, items.map { it.path }.toTypedArray(), null, null)
         found = withContext(Dispatchers.IO) { found.filter { File(it.path).exists() } }
         selected = selected - items.map { it.path }.toSet()
+        lastFreed = result.second
         return result
     }
 }
@@ -183,6 +216,7 @@ sealed interface Screen {
 
 // ---------- App shell ----------
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun App(resumes: Int) {
     val ctx = LocalContext.current
@@ -192,33 +226,59 @@ fun App(resumes: Int) {
     val allFiles = remember(resumes) { Environment.isExternalStorageManager() }
     var screen by remember { mutableStateOf<Screen>(Screen.Home) }
     var pending by remember { mutableStateOf<List<Item>?>(null) }
+    var details by remember { mutableStateOf<Item?>(null) }
     var update by remember { mutableStateOf<Update?>(null) }
     val homeList = rememberLazyListState() // kept here so Back returns to the same scroll position
 
-    LaunchedEffect(Unit) { update = withContext(Dispatchers.IO) { Updater.check(BuildConfig.VERSION_NAME) } }
+    LaunchedEffect(Unit) {
+        update = withContext(Dispatchers.IO) {
+            File(ctx.cacheDir, "updates").deleteRecursively() // leftovers from an installed or abandoned update
+            Updater.check(BuildConfig.VERSION_NAME)
+        }
+    }
     LaunchedEffect(allFiles) { if (allFiles && state.found.isEmpty()) state.scan() }
     BackHandler(enabled = screen != Screen.Home) { screen = Screen.Home }
 
     Scaffold(snackbarHost = { SnackbarHost(snackbar) }) { pad ->
         Column(Modifier.padding(pad).fillMaxSize()) {
-            update?.let { UpdateBanner(it) { update = null } }
+            update?.let { UpdateBanner(it, resumes) { update = null } }
             Box(Modifier.weight(1f)) {
                 if (!allFiles) {
                     PermissionScreen()
                 } else {
-                    when (val s = screen) {
-                        Screen.Home -> HomeScreen(
-                            state,
-                            homeList,
-                            open = { screen = it },
-                            cleanSafe = { pending = state.found.filter { it.verdict.safety == Safety.SAFE } },
-                            rescan = { scope.launch { state.scan() } },
-                        )
-                        Screen.Apps -> AppsScreen(resumes, back = { screen = Screen.Home })
-                        is Screen.Files -> FilesScreen(state, s.category, back = { screen = Screen.Home }, delete = { pending = it })
+                    // Detail screens slide in from the right; Back slides them out.
+                    AnimatedContent(
+                        screen,
+                        transitionSpec = {
+                            val forward = targetState != Screen.Home
+                            val dir = if (forward) 1 else -1
+                            (slideInHorizontally(tween(320, easing = FastOutSlowInEasing)) { it * dir / 3 } + fadeIn(tween(320))) togetherWith
+                                (slideOutHorizontally(tween(320, easing = FastOutSlowInEasing)) { -it * dir / 3 } + fadeOut(tween(200)))
+                        },
+                        label = "screen",
+                    ) { s ->
+                        when (s) {
+                            Screen.Home -> HomeScreen(
+                                state,
+                                homeList,
+                                open = { screen = it },
+                                cleanSafe = { pending = state.found.filter { it.verdict.safety == Safety.SAFE } },
+                                rescan = { scope.launch { state.scan() } },
+                            )
+                            Screen.Apps -> AppsScreen(resumes, back = { screen = Screen.Home })
+                            is Screen.Files -> FilesScreen(
+                                state, s.category, back = { screen = Screen.Home }, delete = { pending = it }, preview = { details = it },
+                            )
+                        }
                     }
                 }
             }
+        }
+    }
+
+    details?.let { item ->
+        ModalBottomSheet(onDismissRequest = { details = null }, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+            DetailsSheet(item, item.path in state.selected, state.root) { state.toggle(item.path) }
         }
     }
 
@@ -276,24 +336,110 @@ fun ConfirmDelete(items: List<Item>, onDismiss: () -> Unit, onConfirm: () -> Uni
     )
 }
 
+private sealed interface UpdateStep {
+    data object Offer : UpdateStep
+    data class Downloading(val progress: Float) : UpdateStep
+    data class Ready(val apk: File) : UpdateStep
+    data class Failed(val message: String) : UpdateStep
+}
+
+private const val APK_MIME = "application/vnd.android.package-archive"
+
+/** Downloads the update into cache/updates and checks it is a newer Purge before it is offered for install. */
+private suspend fun fetchUpdate(ctx: Context, u: Update, onProgress: (Float) -> Unit): File = withContext(Dispatchers.IO) {
+    val dir = File(ctx.cacheDir, "updates").apply { deleteRecursively(); mkdirs() }
+    val apk = File(dir, "purge-${u.version}.apk")
+    Updater.download(u.apkUrl, apk, onProgress)
+    val info = ctx.packageManager.getPackageArchiveInfo(apk.path, 0)
+    check(info?.packageName == ctx.packageName) { "the file is not a Purge update" }
+    check(Updater.isNewer(info?.versionName ?: "0", BuildConfig.VERSION_NAME)) { "the file is not newer than this version" }
+    apk
+}
+
+/** Hands the APK to Android's installer, which checks the signature and asks the user to confirm. */
+private fun launchInstaller(ctx: Context, apk: File) {
+    val uri = FileProvider.getUriForFile(ctx, "${ctx.packageName}.files", apk)
+    ctx.startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(uri, APK_MIME).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))
+}
+
 @Composable
-fun UpdateBanner(u: Update, dismiss: () -> Unit) {
+fun UpdateBanner(u: Update, resumes: Int, dismiss: () -> Unit) {
     val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var step by remember { mutableStateOf<UpdateStep>(UpdateStep.Offer) }
+    var awaitingPermission by remember { mutableStateOf(false) }
+
+    fun install(apk: File) {
+        if (ctx.packageManager.canRequestPackageInstalls()) {
+            runCatching { launchInstaller(ctx, apk) }.onFailure { step = UpdateStep.Failed("no installer on this phone") }
+        } else {
+            // Once per phone: Android asks the user to allow installs from Purge.
+            awaitingPermission = true
+            ctx.startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${ctx.packageName}")))
+        }
+    }
+
+    fun start() {
+        scope.launch {
+            step = UpdateStep.Downloading(0f)
+            val apk = runCatching { fetchUpdate(ctx, u) { p -> step = UpdateStep.Downloading(p) } }
+                .getOrElse {
+                    step = UpdateStep.Failed(it.message ?: "download failed")
+                    return@launch
+                }
+            step = UpdateStep.Ready(apk)
+            install(apk)
+        }
+    }
+
+    // Back from the "Install unknown apps" screen with the permission granted: carry on installing.
+    LaunchedEffect(resumes) {
+        val ready = step as? UpdateStep.Ready ?: return@LaunchedEffect
+        if (awaitingPermission && ctx.packageManager.canRequestPackageInstalls()) {
+            awaitingPermission = false
+            install(ready.apk)
+        }
+    }
+
+    val onColor = MaterialTheme.colorScheme.onTertiaryContainer
     Surface(color = MaterialTheme.colorScheme.tertiaryContainer, modifier = Modifier.fillMaxWidth()) {
-        Row(Modifier.padding(start = 16.dp, end = 8.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.Outlined.SystemUpdate, contentDescription = null, tint = MaterialTheme.colorScheme.onTertiaryContainer)
-            Spacer(Modifier.width(12.dp))
-            Text(
-                "Version ${u.version} is available", Modifier.weight(1f),
-                color = MaterialTheme.colorScheme.onTertiaryContainer, style = MaterialTheme.typography.bodyMedium,
-            )
-            TextButton(onClick = dismiss) { Text("Later") }
-            // shortcut: the browser downloads the APK and the user taps it to install; switch to
-            // DownloadManager + PackageInstaller if a one-tap in-app install is needed.
-            Button(onClick = {
-                runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(u.apkUrl))) }
-                    .onFailure { Toast.makeText(ctx, "No browser to download the update", Toast.LENGTH_LONG).show() }
-            }) { Text("Update") }
+        AnimatedContent(
+            step,
+            transitionSpec = { fadeIn(tween(250)) togetherWith fadeOut(tween(150)) using SizeTransform(clip = false) },
+            contentKey = { it::class },
+            label = "update",
+        ) { s ->
+            Row(Modifier.padding(start = 16.dp, end = 8.dp, top = 6.dp, bottom = 6.dp).heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
+                Icon(if (s is UpdateStep.Failed) Icons.Outlined.ErrorOutline else Icons.Outlined.SystemUpdate, contentDescription = null, tint = onColor)
+                Spacer(Modifier.width(12.dp))
+                when (s) {
+                    UpdateStep.Offer -> {
+                        Text("Version ${u.version} is available", Modifier.weight(1f), color = onColor, style = MaterialTheme.typography.bodyMedium)
+                        TextButton(onClick = dismiss) { Text("Later") }
+                        Button(onClick = ::start) { Text("Update") }
+                    }
+                    is UpdateStep.Downloading -> Column(Modifier.weight(1f).padding(end = 8.dp)) {
+                        val p by animateFloatAsState(s.progress, label = "download")
+                        Text("Downloading ${u.version}… ${(p * 100).toInt()}%", color = onColor, style = MaterialTheme.typography.bodyMedium)
+                        Spacer(Modifier.height(6.dp))
+                        LinearProgressIndicator(progress = { p }, modifier = Modifier.fillMaxWidth(), drawStopIndicator = {})
+                    }
+                    is UpdateStep.Ready -> {
+                        Text(
+                            if (awaitingPermission) "Allow installs from Purge, then come back" else "Version ${u.version} is ready",
+                            Modifier.weight(1f), color = onColor, style = MaterialTheme.typography.bodyMedium,
+                        )
+                        Button(onClick = { install(s.apk) }) { Text("Install") }
+                    }
+                    is UpdateStep.Failed -> {
+                        Text("Update failed: ${s.message}", Modifier.weight(1f), color = onColor, style = MaterialTheme.typography.bodyMedium)
+                        TextButton(onClick = {
+                            runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(u.apkUrl))) }
+                        }) { Text("Browser") }
+                        Button(onClick = ::start) { Text("Retry") }
+                    }
+                }
+            }
         }
     }
 }

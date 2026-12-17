@@ -1,6 +1,12 @@
 package com.purge.mobile
 
 import android.content.Context
+import android.content.Intent
+import android.webkit.MimeTypeMap
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.tween
+import androidx.compose.material.icons.filled.PlayCircle
+import androidx.core.content.FileProvider
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.drawable.Drawable
@@ -87,9 +93,9 @@ fun Drawable.renderBitmap(px: Int): Bitmap =
         draw(Canvas(it))
     }
 
-private fun loadThumb(ctx: Context, item: Item, kind: FileKind): ImageBitmap? = runCatching {
+private fun loadThumb(ctx: Context, item: Item, kind: FileKind, px: Int = THUMB_PX): ImageBitmap? = runCatching {
     val f = File(item.path)
-    val size = Size(THUMB_PX, THUMB_PX)
+    val size = Size(px, px)
     when (kind) {
         FileKind.IMAGE -> ThumbnailUtils.createImageThumbnail(f, size, null)
         FileKind.VIDEO -> ThumbnailUtils.createVideoThumbnail(f, size, null)
@@ -99,7 +105,7 @@ private fun loadThumb(ctx: Context, item: Item, kind: FileKind): ImageBitmap? = 
             pm.getPackageArchiveInfo(item.path, 0)?.applicationInfo?.let { ai ->
                 ai.sourceDir = item.path
                 ai.publicSourceDir = item.path
-                ai.loadIcon(pm).renderBitmap(THUMB_PX)
+                ai.loadIcon(pm).renderBitmap(minOf(px, 288))
             }
         }
         else -> null
@@ -130,6 +136,56 @@ fun FileThumb(item: Item, size: Dp = 56.dp) {
         }
     }
 }
+
+/** Large preview for the details sheet; crossfades in once decoded. */
+@Composable
+fun LargePreview(item: Item, modifier: Modifier = Modifier) {
+    val ctx = LocalContext.current
+    val kind = kindOf(item)
+    val bmp by produceState<ImageBitmap?>(null, item.path) {
+        if (kind.previewable) value = withContext(Dispatchers.IO) { loadThumb(ctx, item, kind, 1080) }
+    }
+    Box(modifier.clip(RoundedCornerShape(24.dp)).background(kind.color.copy(alpha = 0.12f)), contentAlignment = Alignment.Center) {
+        Crossfade(bmp, animationSpec = tween(350), label = "preview") { b ->
+            if (b != null) {
+                val fit = if (kind == FileKind.APK) ContentScale.Fit else ContentScale.Crop
+                Image(b, null, contentScale = fit, modifier = if (kind == FileKind.APK) Modifier.size(120.dp) else Modifier.fillMaxSize())
+            } else {
+                Icon(kind.icon, null, tint = kind.color, modifier = Modifier.size(72.dp))
+            }
+        }
+        if (kind == FileKind.VIDEO) {
+            Icon(Icons.Filled.PlayCircle, null, tint = Color.White.copy(alpha = 0.9f), modifier = Modifier.size(64.dp))
+        }
+    }
+}
+
+/** Opens the file in whatever app handles its type. Returns false when no app can. */
+fun openFile(ctx: Context, path: String): Boolean {
+    val f = File(path)
+    val uri = FileProvider.getUriForFile(ctx, "${ctx.packageName}.files", f)
+    val mime = MimeTypeMap.getSingleton().getMimeTypeFromExtension(f.extension.lowercase()) ?: "*/*"
+    val intent = Intent(Intent.ACTION_VIEW).setDataAndType(uri, mime).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    return runCatching { ctx.startActivity(intent) }.isSuccess
+}
+
+fun mimeOf(path: String): String? =
+    MimeTypeMap.getSingleton().getMimeTypeFromExtension(File(path).extension.lowercase())
+
+data class ApkInfo(val label: String, val pkg: String, val version: String?, val installedVersion: String?)
+
+/** What an APK file contains and whether that app is installed. Null if the file is not a readable APK. */
+fun apkInfo(ctx: Context, path: String): ApkInfo? = runCatching {
+    val pm = ctx.packageManager
+    val pi = pm.getPackageArchiveInfo(path, 0) ?: return null
+    val label = pi.applicationInfo?.let { ai ->
+        ai.sourceDir = path
+        ai.publicSourceDir = path
+        ai.loadLabel(pm).toString()
+    } ?: pi.packageName
+    val installed = runCatching { pm.getPackageInfo(pi.packageName, 0).versionName ?: "?" }.getOrNull()
+    ApkInfo(label, pi.packageName, pi.versionName, installed)
+}.getOrNull()
 
 private val appIcons = LruCache<String, ImageBitmap>(100)
 
