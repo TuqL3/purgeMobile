@@ -24,7 +24,7 @@ Screenshots are from an Android 15 emulator with sample files.
 | Tab | Rule | Label |
 |---|---|---|
 | Junk | files in any `.thumbnails` folder (never `.nomedia` or other dot-file markers, except `.thumbdata*`); `.pending-*` saves, `*.crdownload *.part *.partial *.tmp *.temp *.log` untouched > 1 day | Safe to clean |
-| Empty folders | empty folders with no hidden folder on their path (never the standard top-level ones: DCIM, Download, …) | Safe to clean |
+| Empty folders | folders with nothing inside but other empty folders, listed at the topmost one so one clean removes the whole tree; never hidden folders, folders holding a hidden or locked folder, or the standard top-level ones (DCIM, Download, …) | Safe to clean |
 | Gallery trash | `.trashed-*` files: items deleted in the gallery, removed by Android within 30 days | Check first |
 | APK files | `*.apk *.apks *.xapk *.apkm` | Check first |
 | Old downloads | anything in `Download/` older than 90 days | Check first |

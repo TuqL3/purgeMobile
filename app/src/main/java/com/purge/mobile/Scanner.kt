@@ -169,20 +169,27 @@ class Scanner(private val roots: List<File>, private val now: Long = System.curr
         folderSizes.clear()
         val stack = ArrayDeque(roots)
         var seen = 0
+        val visited = mutableListOf<File>()
+        val hasContent = HashSet<String>() // folders with a file, link, hidden or locked folder somewhere below
+        fun markContent(dir: File) {
+            var d: File? = dir
+            while (d != null && hasContent.add(d.path) && d !in roots) d = d.parentFile
+        }
         while (stack.isNotEmpty()) {
             val dir = stack.removeLast()
             val children = dir.listFiles() ?: continue
+            visited += dir
             onProgress(seen, rel(dir))
-            if (children.isEmpty() && dir !in roots) {
-                Rules.emptyFolder(rel(dir))?.let { items += Item(dir.path, 0, dir.lastModified(), it) }
-            }
             for (f in children) {
                 val r = rel(f)
-                if (Files.isSymbolicLink(f.toPath())) continue
+                if (Files.isSymbolicLink(f.toPath())) { markContent(dir); continue }
                 if (f.isDirectory) {
                     if (Rules.canEnter(r)) stack += f
+                    // An app's hidden folder, even empty, or a folder Android locks, keeps its parent.
+                    if (f.name.startsWith(".") || !Rules.canEnter(r)) markContent(dir)
                     continue
                 }
+                markContent(dir)
                 val size = f.length()
                 addSize(f, size)
                 if (Rules.isHiddenFile(r)) continue
@@ -192,6 +199,15 @@ class Scanner(private val roots: List<File>, private val now: Long = System.curr
                 if (v?.category != Category.JUNK && v?.category != Category.TRASH && size >= Rules.DUP_MIN_BYTES) dupCandidates += f
                 seen++
             }
+        }
+        // Empty trees: list only the topmost folder that may go, so one clean removes the whole tree.
+        val empty = visited.filter { it !in roots && it.path !in hasContent }.associateBy { it.path }
+        fun eligible(d: File) = Rules.emptyFolder(rel(d))
+        for (d in empty.values) {
+            val v = eligible(d) ?: continue
+            val parent = d.parentFile
+            if (parent != null && parent.path in empty && eligible(parent) != null) continue // parent covers it
+            items += Item(d.path, 0, d.lastModified(), v)
         }
         onProgress(seen, "Đang so sánh tìm file trùng")
         val dups = duplicates(dupCandidates)
@@ -247,7 +263,7 @@ class Scanner(private val roots: List<File>, private val now: Long = System.curr
             val keep = item.keep
             if (keep != null && (keep in batch || !File(keep).exists())) continue
             if (f.isDirectory) {
-                if (f.list()?.isEmpty() == true && f.delete()) count++
+                if (isEmptyTree(f, root) && deleteEmptyTree(f)) count++
             } else {
                 if (f.length() != item.size) continue // changed since the scan
                 if (f.delete()) {
@@ -274,6 +290,21 @@ class Scanner(private val roots: List<File>, private val now: Long = System.curr
             if (!Files.exists(f.toPath(), LinkOption.NOFOLLOW_LINKS)) count++
         }
         return count to bytes
+    }
+
+    /** Only folders below [dir], none hidden or locked, and no file or link anywhere: checked again right before deleting. */
+    private fun isEmptyTree(dir: File, root: File): Boolean {
+        val children = dir.listFiles() ?: return false
+        return children.all { c ->
+            val rel = c.path.removePrefix(root.path).trimStart('/')
+            !Files.isSymbolicLink(c.toPath()) && c.isDirectory && !c.name.startsWith(".") &&
+                Rules.canEnter(rel) && isEmptyTree(c, root)
+        }
+    }
+
+    private fun deleteEmptyTree(dir: File): Boolean {
+        dir.listFiles()?.forEach { deleteEmptyTree(it) }
+        return dir.delete() // File.delete refuses a folder that is not empty
     }
 
     private fun deleteTree(f: File): Long {

@@ -152,4 +152,32 @@ class RulesTest {
         root.deleteRecursively()
         outside.deleteRecursively()
     }
+
+    @Test
+    fun emptyFolderTreesGoInOnePass() {
+        val root = Files.createTempDirectory("empty").toFile()
+        fun dir(rel: String) = File(root, rel).apply { mkdirs() }
+        dir("Old/Empty/Deeper")                  // whole tree empty -> only "Old" listed
+        dir("Old/Empty/Other")
+        dir("Work/Draft/Notes")                  // Work has a file -> only "Draft" listed
+        File(root, "Work/todo.txt").writeText("x")
+        dir("Keep/.cache")                       // hidden app folder keeps its parent
+        dir("DCIM/Camera/2024")                  // DCIM protected -> "Camera" listed instead
+        dir("Music")                             // standard empty folder: never listed
+
+        val scanner = Scanner(root)
+        val empties = scanner.scan().filter { it.verdict.category == Category.EMPTY_FOLDERS }
+        val rels = empties.map { it.path.removePrefix(root.path + "/") }.toSet()
+        assertEquals(setOf("Old", "Work/Draft", "DCIM/Camera"), rels)
+
+        // A file appears after the scan: that tree is kept, the others go in full.
+        File(root, "Old/Empty/Deeper/new.jpg").writeText("x")
+        assertEquals(2, scanner.delete(empties).first)
+        assertTrue(File(root, "Old/Empty/Deeper/new.jpg").exists())
+        assertFalse(File(root, "Work/Draft").exists())
+        assertTrue(File(root, "Work/todo.txt").exists())
+        assertFalse(File(root, "DCIM/Camera").exists())
+        assertTrue(File(root, "DCIM").exists() && File(root, "Keep/.cache").exists())
+        root.deleteRecursively()
+    }
 }

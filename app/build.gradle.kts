@@ -12,8 +12,8 @@ android {
         applicationId = "com.purge.mobile"
         minSdk = 30 // Android 11: All files access + system "clear all app caches" dialog
         targetSdk = 35
-        versionCode = 7
-        versionName = "0.7"
+        versionCode = 8
+        versionName = "0.8"
     }
     buildTypes {
         release {
