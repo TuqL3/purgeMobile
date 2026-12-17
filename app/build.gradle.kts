@@ -12,15 +12,24 @@ android {
         applicationId = "com.purge.mobile"
         minSdk = 30 // Android 11: All files access + system "clear all app caches" dialog
         targetSdk = 35
-        versionCode = 8
-        versionName = "0.8"
+        versionCode = 9
+        versionName = "0.9"
+    }
+    // Release key lives outside the repo (see README "Signing"); CI and other machines fall back to debug.
+    val storeFile = providers.gradleProperty("PURGE_STORE_FILE").orNull
+    signingConfigs {
+        if (storeFile != null) create("release") {
+            this.storeFile = file(storeFile)
+            storePassword = providers.gradleProperty("PURGE_STORE_PASSWORD").get()
+            keyAlias = providers.gradleProperty("PURGE_KEY_ALIAS").get()
+            keyPassword = providers.gradleProperty("PURGE_KEY_PASSWORD").get()
+        }
     }
     buildTypes {
         release {
             isMinifyEnabled = true
             isShrinkResources = true
-            // shortcut: signed with the debug key so releases install over earlier ones; add a release keystore before Play.
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))
         }
     }

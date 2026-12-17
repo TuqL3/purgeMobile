@@ -180,4 +180,28 @@ class RulesTest {
         assertTrue(File(root, "DCIM").exists() && File(root, "Keep/.cache").exists())
         root.deleteRecursively()
     }
+
+    @Test
+    fun excludedFoldersAreUntouchable() {
+        val root = Files.createTempDirectory("root").toFile()
+        val bytes = ByteArray(Rules.DUP_MIN_BYTES.toInt()) { 1 }
+        File(root, "Skip/sub/a.tmp").apply { parentFile!!.mkdirs(); writeBytes(bytes); setLastModified(0) }
+        File(root, "Skip2/b.tmp").apply { parentFile!!.mkdirs(); writeBytes(bytes); setLastModified(0) }
+        val other = File(root, "Other/c.tmp").apply { parentFile!!.mkdirs(); writeBytes(bytes); setLastModified(0) }
+        Rules.excluded = setOf("Skip")
+        try {
+            assertFalse(Rules.canEnter("Skip"))
+            assertFalse(Rules.canEnter("Skip/sub"))
+            assertTrue(Rules.canEnter("Skip2")) // a sibling with the same prefix is not excluded
+            assertEquals(setOf(File(root, "Skip2/b.tmp").path, other.path), Scanner(root).scan().map { it.path }.toSet())
+            assertFalse(Rules.canPick(root, File(root, "Skip/sub")))
+            assertFalse(Rules.isDeletable(root, File(root, "Skip/sub/a.tmp")))
+            assertFalse(FileOps(listOf(root)).canReceive(File(root, "Skip/sub")))
+            assertTrue(Rules.canPick(root, other))
+            assertTrue(Rules.isDeletable(root, other))
+        } finally {
+            Rules.excluded = emptySet()
+            root.deleteRecursively()
+        }
+    }
 }

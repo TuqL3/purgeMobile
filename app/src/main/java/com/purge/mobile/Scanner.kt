@@ -17,6 +17,8 @@ enum class Category(val title: String) {
     OLD_DOWNLOADS("Tải về cũ"),
     DUPLICATES("File trùng"),
     LARGE("File lớn"),
+    MESSAGING("Ảnh/video nhắn tin"),
+    SIMILAR("Ảnh gần giống nhau"),
 }
 
 data class Verdict(val category: Category, val safety: Safety, val reason: String)
@@ -36,6 +38,7 @@ object Rules {
     const val LARGE_BYTES = 50L * 1024 * 1024
     const val DUP_MIN_BYTES = 100L * 1024
     const val OLD_DOWNLOAD_DAYS = 90L
+    const val MESSAGING_DAYS = 30L
 
     private val TEMP_EXT = setOf("crdownload", "part", "partial", "tmp", "temp")
     private val APK_EXT = setOf("apk", "apks", "xapk", "apkm")
@@ -46,6 +49,13 @@ object Rules {
         "Notifications", "Pictures", "Podcasts", "Recordings", "Ringtones",
     )
 
+    /** Media folders of chat apps (WhatsApp legacy and Android 11+ paths, Telegram, Zalo exports). */
+    private val MESSAGING_DIRS = listOf(
+        "Android/media/com.whatsapp/WhatsApp/Media/" to "WhatsApp", "WhatsApp/Media/" to "WhatsApp",
+        "Telegram/" to "Telegram", "Android/media/org.telegram.messenger/" to "Telegram",
+        "Pictures/Zalo/" to "Zalo", "DCIM/Zalo/" to "Zalo", "Zalo/" to "Zalo",
+    )
+
     private fun parentOf(rel: String) = rel.substringBeforeLast('/', "")
     private fun nameOf(rel: String) = rel.substringAfterLast('/')
     private fun inThumbs(rel: String) = nameOf(parentOf(rel)) == ".thumbnails"
@@ -53,10 +63,15 @@ object Rules {
     /**
      * Every folder is scanned except Android/data and Android/obb (other apps' private data; Android 11+
      * blocks them for every app anyway). Android/media is shared media: WhatsApp, Telegram… keep photos
-     * and videos there since Android 11.
+     * and videos there since Android 11. Purge's own trash is never listed, picked or moved into.
      */
     fun canEnter(rel: String): Boolean =
-        !rel.startsWith("Android/") || rel == "Android/media" || rel.startsWith("Android/media/")
+        rel != Trash.DIR && (!rel.startsWith("Android/") || rel == "Android/media" || rel.startsWith("Android/media/")) &&
+            excluded.none { rel == it || rel.startsWith("$it/") }
+
+    /** Volume-relative folders the user excluded in Settings; never scanned or touched. */
+    // shortcut: global mutable set, fine for a single-activity app; pass it explicitly if Rules ever runs concurrently with different settings.
+    @Volatile var excluded: Set<String> = emptySet()
 
     /** Inside a hidden folder an app owns (any ".name" folder on the path except a thumbnail cache). */
     fun inHiddenFolder(rel: String): Boolean =
@@ -81,6 +96,7 @@ object Rules {
         }
         val ext = nameOf(rel).substringAfterLast('.', "").lowercase()
         val age = now - modified
+        val chatApp = MESSAGING_DIRS.firstOrNull { rel.startsWith(it.first) }?.second
         return when {
             inThumbs(rel) ->
                 Verdict(Category.JUNK, Safety.SAFE, "Cache ảnh thu nhỏ; sẽ tự tạo lại")
@@ -94,6 +110,10 @@ object Rules {
                 Verdict(Category.JUNK, Safety.SAFE, "File log, không đụng tới hơn 1 ngày")
             ext in APK_EXT ->
                 Verdict(Category.APKS, Safety.CHECK, "File cài app; xóa không gỡ app")
+            chatApp != null && age > MESSAGING_DAYS * DAY -> {
+                val way = if ("/Sent/" in rel) "gửi" else "nhận"
+                Verdict(Category.MESSAGING, Safety.CHECK, "$chatApp · $way ${age / DAY} ngày trước")
+            }
             rel.startsWith("Download/") && age > OLD_DOWNLOAD_DAYS * DAY ->
                 Verdict(Category.OLD_DOWNLOADS, Safety.CHECK, "Tải về hơn $OLD_DOWNLOAD_DAYS ngày trước")
             size >= LARGE_BYTES ->
@@ -146,6 +166,9 @@ class Scanner(private val roots: List<File>, private val now: Long = System.curr
     /** Bytes under every folder seen (absolute path), hidden files included; filled by [scan]. */
     val folderSizes = HashMap<String, Long>()
 
+    /** Photos under DCIM/ and Pictures/ seen by the last [scan] (outside hidden folders): input for similar-photo search. */
+    val photos = mutableListOf<File>()
+
     private fun rootOf(path: String) = roots.firstOrNull { path == it.path || path.startsWith(it.path + "/") }
     private fun rel(f: File): String {
         val r = rootOf(f.path) ?: return f.path
@@ -167,6 +190,7 @@ class Scanner(private val roots: List<File>, private val now: Long = System.curr
         val items = mutableListOf<Item>()
         val dupCandidates = mutableListOf<File>()
         folderSizes.clear()
+        photos.clear()
         val stack = ArrayDeque(roots)
         var seen = 0
         val visited = mutableListOf<File>()
@@ -193,6 +217,7 @@ class Scanner(private val roots: List<File>, private val now: Long = System.curr
                 val size = f.length()
                 addSize(f, size)
                 if (Rules.isHiddenFile(r)) continue
+                if ((r.startsWith("DCIM/") || r.startsWith("Pictures/")) && !Rules.inHiddenFolder(r) && SimilarPhotos.isPhoto(f.name)) photos += f
                 val v = Rules.classify(r, size, f.lastModified(), now)
                 if (v != null) items += Item(f.path, size, f.lastModified(), v)
                 // Junk and trash are going away anyway; a duplicate of them is not worth flagging.
@@ -251,8 +276,8 @@ class Scanner(private val roots: List<File>, private val now: Long = System.curr
         md.digest().joinToString("") { "%02x".format(it) }
     }.getOrNull()
 
-    /** Permanent delete (shared storage has no trash). Returns (items deleted, bytes freed). */
-    fun delete(items: List<Item>): Pair<Int, Long> {
+    /** Deletes for good, or moves files into [trash] when given. Returns (items removed, bytes). */
+    fun delete(items: List<Item>, trash: Trash? = null): Pair<Int, Long> {
         val batch = items.map { it.path }.toSet()
         var count = 0
         var bytes = 0L
@@ -266,7 +291,7 @@ class Scanner(private val roots: List<File>, private val now: Long = System.curr
                 if (isEmptyTree(f, root) && deleteEmptyTree(f)) count++
             } else {
                 if (f.length() != item.size) continue // changed since the scan
-                if (f.delete()) {
+                if (if (trash != null) trash.put(f) != null else f.delete()) {
                     count++
                     bytes += item.size
                 }
@@ -276,17 +301,18 @@ class Scanner(private val roots: List<File>, private val now: Long = System.curr
     }
 
     /**
-     * Deletes paths the user picked in the folder map, folders with everything inside. Returns how many
-     * picked paths are fully gone and the bytes of files removed. Symlinks are removed, never followed.
+     * Deletes paths the user picked in the folder map, folders with everything inside, or moves them into
+     * [trash] when given. Returns how many picked paths are fully gone and the bytes of files removed.
+     * Symlinks are removed, never followed.
      */
-    fun deletePicked(paths: List<String>): Pair<Int, Long> {
+    fun deletePicked(paths: List<String>, trash: Trash? = null): Pair<Int, Long> {
         var count = 0
         var bytes = 0L
         for (p in paths) {
             val f = File(p)
             val root = rootOf(p) ?: continue
             if (!Rules.canPick(root, f)) continue
-            bytes += deleteTree(f)
+            bytes += if (trash != null) trash.put(f)?.size ?: 0 else deleteTree(f)
             if (!Files.exists(f.toPath(), LinkOption.NOFOLLOW_LINKS)) count++
         }
         return count to bytes
@@ -318,4 +344,47 @@ class Scanner(private val roots: List<File>, private val now: Long = System.curr
         }
         return bytes
     }
+}
+
+/**
+ * Folder sizes after one item changed place, so the folder map stays right without a rescan. [from] left its
+ * folders (deleted, trashed, moved, renamed; null when it comes from outside the map, like the trash) and [to]
+ * arrived (null when gone). [bytes] is the item's size. Sizes of folders inside a moved folder move with it;
+ * a copy keeps them at [from] too.
+ */
+fun shiftSizes(sizes: MutableMap<String, Long>, roots: List<File>, from: String?, to: String?, bytes: Long, copy: Boolean = false) {
+    if (from == to) return
+    fun ancestors(path: String, delta: Long) {
+        val root = roots.firstOrNull { path.startsWith(it.path + "/") } ?: return
+        var d = File(path).parentFile
+        while (d != null) {
+            sizes.merge(d.path, delta, Long::plus)
+            if (d.path == root.path) break
+            d = d.parentFile
+        }
+    }
+    // Only folders are keys; skip the full pass for files.
+    val inner = if (from != null && from in sizes) sizes.filterKeys { it == from || it.startsWith("$from/") } else emptyMap()
+    if (to != null) {
+        if (from != null) inner.forEach { (k, v) -> sizes[to + k.removePrefix(from)] = v }
+        ancestors(to, bytes)
+    }
+    if (from != null && !copy) {
+        inner.keys.forEach(sizes::remove)
+        ancestors(from, -bytes)
+    }
+}
+
+/** Bytes under [dir] and under each folder inside it, keyed by path; links not followed. */
+fun sizesUnder(dir: File): Map<String, Long> {
+    val out = HashMap<String, Long>()
+    fun walk(d: File): Long = d.listFiles().orEmpty().sumOf { f ->
+        when {
+            Files.isSymbolicLink(f.toPath()) -> 0L
+            f.isDirectory -> walk(f)
+            else -> f.length()
+        }
+    }.also { out[d.path] = it }
+    walk(dir)
+    return out
 }

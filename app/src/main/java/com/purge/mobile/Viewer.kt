@@ -1,6 +1,8 @@
 package com.purge.mobile
 
 import android.graphics.Bitmap
+import androidx.compose.ui.platform.LocalView
+import androidx.core.view.WindowCompat
 import android.graphics.ImageDecoder
 import android.graphics.pdf.PdfRenderer
 import android.media.MediaPlayer
@@ -91,9 +93,6 @@ import kotlin.math.max
 
 enum class PreviewKind { IMAGE, VIDEO, AUDIO, PDF, TEXT, NONE }
 
-private val IMAGE_EXT = setOf("jpg", "jpeg", "png", "webp", "gif", "heic", "heif", "bmp", "avif")
-private val VIDEO_EXT = setOf("mp4", "mkv", "mov", "webm", "3gp", "m4v", "ts")
-private val AUDIO_EXT = setOf("mp3", "m4a", "aac", "wav", "flac", "ogg", "opus", "amr", "mid")
 private val TEXT_EXT = setOf(
     "txt", "log", "csv", "json", "xml", "md", "html", "htm", "ini", "cfg", "conf", "yaml", "yml", "properties", "srt", "vtt",
 )
@@ -135,6 +134,15 @@ fun FileViewer(item: Item, selected: Boolean, selectable: Boolean, toggle: () ->
     val f = File(item.path)
     val kind = previewKindOf(item.path, f.isDirectory)
     BackHandler(onBack = onClose)
+    // Light status bar icons on the black background; restore the previous look on close.
+    val view = LocalView.current
+    DisposableEffect(view) {
+        val window = (view.context as? android.app.Activity)?.window
+        val bars = window?.let { WindowCompat.getInsetsController(it, view) }
+        val was = bars?.isAppearanceLightStatusBars
+        bars?.isAppearanceLightStatusBars = false
+        onDispose { if (was != null) bars.isAppearanceLightStatusBars = was }
+    }
     // Empty tap detector: touches stop here instead of reaching the screen underneath.
     Box(Modifier.fillMaxSize().background(Color.Black).pointerInput(Unit) { detectTapGestures { } }) {
         Box(Modifier.fillMaxSize().statusBarsPadding().padding(top = 56.dp).navigationBarsPadding()) {

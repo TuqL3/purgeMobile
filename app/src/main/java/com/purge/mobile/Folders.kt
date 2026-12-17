@@ -95,11 +95,17 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import androidx.compose.material.icons.outlined.Search
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import java.io.File
+import java.text.Normalizer
 
 private data class Entry(
     val file: File, val label: String, val isDir: Boolean, val size: Long, val modified: Long,
     val locked: Boolean, val hidden: Boolean, val volume: Boolean = false,
+    /** Containing folder, shown only in search results. */
+    val where: String? = null,
     /** Can be ticked for deletion: not a volume, not locked, not a protected top-level folder. */
     val pickable: Boolean = false,
 ) {
@@ -107,6 +113,40 @@ private data class Entry(
         file.path, size, modified,
         Verdict(if (isDir) Category.EMPTY_FOLDERS else Category.LARGE, Safety.CHECK, ""), // category only picks the icon
     )
+}
+
+private enum class FolderSort(val label: String) { SIZE("Lớn nhất"), NAME("Tên"), NEWEST("Mới nhất") }
+
+/** Remembered across folders for the session. */
+private var sortMode by mutableStateOf(FolderSort.SIZE)
+
+private fun List<Entry>.sortedBy(sort: FolderSort): List<Entry> = when (sort) {
+    FolderSort.SIZE -> sortedWith(compareByDescending<Entry> { it.size }.thenBy { it.label.lowercase() })
+    FolderSort.NAME -> sortedBy { it.label.lowercase() }
+    FolderSort.NEWEST -> sortedByDescending { it.modified }
+}
+
+/** Lower case without diacritics, so "anh dep" finds "Ảnh Đẹp". */
+internal fun fold(s: String): String =
+    Normalizer.normalize(s, Normalizer.Form.NFD).replace(Regex("\\p{M}+"), "").replace('đ', 'd').replace('Đ', 'D').lowercase()
+        .replace(Regex("[_\\-.]+"), " ") // "bao cao" finds Báo_cáo-2024.txt
+
+/**
+ * Files and folders under [root] whose name contains [query] (breadth first, so shallow hits come first),
+ * at most [limit]. Folders [canEnter] rejects are neither listed into nor followed; symlinks are not followed.
+ */
+internal fun searchTree(root: File, query: String, canEnter: (File) -> Boolean, limit: Int = 300, active: () -> Boolean = { true }): List<File> {
+    val q = fold(query.trim())
+    if (q.isEmpty()) return emptyList()
+    val hits = ArrayList<File>()
+    val queue = ArrayDeque(listOf(root))
+    while (queue.isNotEmpty() && hits.size < limit && active()) {
+        for (f in queue.removeFirst().listFiles().orEmpty()) {
+            if (q in fold(f.name)) { hits += f; if (hits.size >= limit) break }
+            if (f.isDirectory && canEnter(f) && !java.nio.file.Files.isSymbolicLink(f.toPath())) queue.addLast(f)
+        }
+    }
+    return hits
 }
 
 private val FolderColor = Color(0xFF2F6BFF)
@@ -120,31 +160,45 @@ private val listingCache = HashMap<String, List<Entry>>()
  * [path] "" lists the storage volumes.
  */
 @Composable
-fun FolderScreen(state: CleanerState, path: String, scroll: LazyListState, open: (String) -> Unit, up: () -> Unit, delete: (List<Item>) -> Unit, view: (Item, Boolean) -> Unit) {
+fun FolderScreen(state: CleanerState, path: String, scroll: LazyListState, open: (String) -> Unit, up: () -> Unit, delete: (List<Item>) -> Unit, view: (Item) -> Unit) {
     val ctx = LocalContext.current
     val haptics = LocalHapticFeedback.current
     val listed = remember(state.found) { state.found.associateBy { it.path } }
     val scope = rememberCoroutineScope()
     var naming by remember { mutableStateOf<Naming?>(null) }
+    val ops = remember(state.roots) { FileOps(state.roots) }
+    val canCreate = path.isNotEmpty() && remember(path, state.revision) { ops.canReceive(File(path)) }
+    // null = search closed.
+    var query by remember(path) { mutableStateOf<String?>(null) }
+    var debounced by remember(path) { mutableStateOf("") }
+    LaunchedEffect(query) { delay(300); debounced = query.orEmpty() }
+    val sort = sortMode
+    fun entryOf(f: File, where: String? = null): Entry {
+        val root = state.roots.firstOrNull { f.path.startsWith(it.path + "/") }
+        val dir = f.isDirectory
+        return Entry(
+            f, f.name, dir,
+            size = if (dir) state.folderSizes[f.path] ?: 0 else f.length(),
+            modified = f.lastModified(),
+            locked = dir && !Rules.canEnter(state.relOf(f.path)),
+            hidden = f.name.startsWith("."),
+            where = where,
+            pickable = root != null && Rules.canPick(root, f),
+        )
+    }
     val entries by produceState(listingCache[path], path, state.folderSizes, state.revision) {
         value = withContext(Dispatchers.IO) {
             if (path.isEmpty()) {
                 state.volumes.map { Entry(it.dir, it.name, true, state.folderSizes[it.dir.path] ?: 0, 0, locked = false, hidden = false, volume = true) }
             } else {
-                val root = state.roots.firstOrNull { path == it.path || path.startsWith(it.path + "/") }
-                File(path).listFiles().orEmpty().map { f ->
-                    val dir = f.isDirectory
-                    Entry(
-                        f, f.name, dir,
-                        size = if (dir) state.folderSizes[f.path] ?: 0 else f.length(),
-                        modified = f.lastModified(),
-                        locked = dir && !Rules.canEnter(state.relOf(f.path)),
-                        hidden = f.name.startsWith("."),
-                        pickable = root != null && Rules.canPick(root, f),
-                    )
-                }.sortedWith(compareByDescending<Entry> { it.size }.thenBy { it.label.lowercase() })
+                File(path).listFiles().orEmpty().filter { state.relOf(it.path) != Trash.DIR }.map { entryOf(it) }
             }
         }.also { listingCache[path] = it }
+    }
+    val found by produceState<List<Entry>?>(null, path, debounced, state.revision) {
+        value = if (query == null || debounced.isBlank()) emptyList() else withContext(Dispatchers.IO) {
+            searchTree(File(path), debounced, { Rules.canEnter(state.relOf(it.path)) }, active = { isActive }).map { entryOf(it, state.folderLabel(it.path)) }
+        }
     }
     val volume = state.volumes.firstOrNull { it.dir.path == path }
     val total = if (path.isEmpty()) state.volumes.sumOf { state.folderSizes[it.dir.path] ?: 0 } else state.folderSizes[path] ?: 0
@@ -155,12 +209,31 @@ fun FolderScreen(state: CleanerState, path: String, scroll: LazyListState, open:
     }
     val crumb = if (path.isEmpty() || volume != null) null else state.folderLabel("$path/x")
 
-    val list = entries
+    val searching = query != null
+    val list = (if (searching) found else entries)?.let { l -> remember(l, sort) { l.sortedBy(sort) } }
     // Everything ticked, in this folder or others: the bar deletes all of it at once.
     val sel = state.picked.values.toList()
 
     Column(Modifier.fillMaxSize()) {
         TopBar(title, listOfNotNull(crumb, ctx.fmt(total)).joinToString(" · "), up)
+        if (path.isNotEmpty()) {
+            if (query == null) {
+                Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FolderSort.entries.forEach { s -> FilterChip(sort == s, { sortMode = s }, { Text(s.label) }) }
+                    Spacer(Modifier.weight(1f))
+                    IconButton(onClick = { query = "" }) { Icon(Icons.Outlined.Search, "Tìm kiếm") }
+                    IconButton(onClick = { naming = Naming("Tạo thư mục", "Thư mục mới") { state.newFolder(File(path), it) } }, enabled = canCreate) { Icon(Icons.Outlined.CreateNewFolder, "Tạo thư mục") }
+                }
+            } else {
+                val focus = remember { FocusRequester() }
+                LaunchedEffect(Unit) { focus.requestFocus() }
+                OutlinedTextField(
+                    query.orEmpty(), { query = it }, singleLine = true, placeholder = { Text("Tìm tên file, thư mục trong $title") },
+                    trailingIcon = { IconButton(onClick = { query = null }) { Icon(Icons.Outlined.Close, "Đóng tìm kiếm") } },
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).focusRequester(focus),
+                )
+            }
+        }
         LazyColumn(Modifier.weight(1f), state = scroll, contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             if (path.isEmpty() || volume != null) item(key = "hint") {
                 Text(
@@ -175,7 +248,7 @@ fun FolderScreen(state: CleanerState, path: String, scroll: LazyListState, open:
                     Box(Modifier.fillMaxWidth().padding(48.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
                 }
                 list.isEmpty() -> item(key = "empty") {
-                    Text("Thư mục này trống.", Modifier.padding(16.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(if (searching) (if (debounced.isBlank()) "Gõ tên cần tìm." else "Không tìm thấy.") else "Thư mục này trống.", Modifier.padding(16.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 else -> items(list, key = { it.file.path }) { e ->
                     val item = listed[e.file.path]
@@ -189,8 +262,7 @@ fun FolderScreen(state: CleanerState, path: String, scroll: LazyListState, open:
                         when {
                             e.locked -> Toast.makeText(ctx, "Android không cho app mở thư mục này", Toast.LENGTH_SHORT).show()
                             e.isDir -> open(e.file.path)
-                            // Files no rule lists can be previewed but not selected for deletion.
-                            else -> view(e.toItem(item), item != null)
+                            else -> view(e.toItem(item))
                         }
                     }
                 }
@@ -313,7 +385,7 @@ fun DestinationPicker(state: CleanerState, clip: CleanerState.Clip, confirm: (Fi
     val folders by produceState<List<File>?>(null, at, revision) {
         value = withContext(Dispatchers.IO) {
             if (at.isEmpty()) state.roots
-            else dir.listFiles().orEmpty().filter { it.isDirectory }
+            else dir.listFiles().orEmpty().filter { it.isDirectory && state.relOf(it.path) != Trash.DIR }
                 .sortedWith(compareBy<File>({ it.name.startsWith(".") }, { it.name.lowercase() }))
         }
     }
@@ -447,6 +519,7 @@ private fun FolderRow(e: Entry, parentSize: Long, listed: Item?, checked: Boolea
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
                 Text(e.label, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                e.where?.let { Text(it, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis) }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     if (e.hidden) {
                         Icon(Icons.Outlined.VisibilityOff, null, Modifier.size(12.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)

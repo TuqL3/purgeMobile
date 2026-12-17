@@ -49,7 +49,11 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.DeleteForever
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.material3.Checkbox
+import androidx.compose.ui.semantics.Role
 import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Shield
@@ -117,6 +121,8 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        Rules.excluded = Prefs.excluded(this) // before the first scan
+        Reminder.sync(this)
         setContent { PurgeTheme { App(resumes) } }
     }
 
@@ -187,7 +193,7 @@ fun storageVolumes(ctx: Context): List<Volume> {
     return vols.ifEmpty { listOf(Volume(Environment.getExternalStorageDirectory(), "Bộ nhớ trong")) }
 }
 
-class CleanerState(val volumes: List<Volume>) {
+class CleanerState(val volumes: List<Volume>, private val cacheDir: File) {
     val roots = volumes.map { it.dir }
     /** Bytes under every folder from the last scan; drives the folder map. */
     var folderSizes by mutableStateOf<Map<String, Long>>(emptyMap())
@@ -245,10 +251,14 @@ class CleanerState(val volumes: List<Volume>) {
         try {
             val scanner = Scanner(roots)
             found = withContext(Dispatchers.IO) {
-                scanner.scan { n, dir ->
+                val listed = scanner.scan { n, dir ->
                     scannedFiles = n
                     scanDir = dir
                 }
+                scanDir = "Đang tìm ảnh gần giống"
+                // A photo another category already lists is not offered twice.
+                val taken = listed.mapTo(HashSet()) { it.path }
+                listed + runCatching { SimilarFinder(cacheDir).find(scanner.photos.filter { it.path !in taken }) }.getOrDefault(emptyList())
             }
             folderSizes = scanner.folderSizes.toMap()
         } finally {
@@ -283,15 +293,19 @@ class CleanerState(val volumes: List<Volume>) {
         val verb = if (c.move) "di chuyển" else "sao chép"
         progress = "Đang $verb…" to 0f
         val sources = c.items.map { File(it.path) }
+        val moved = mutableListOf<Triple<String, String, Long>>()
         val out = withContext(Dispatchers.IO) {
-            FileOps(roots).transfer(sources, dest, c.move) { done, total -> progress = "Đang $verb…" to if (total > 0) done.toFloat() / total else 1f }
+            FileOps(roots).transfer(
+                sources, dest, c.move,
+                moved = { src, target, bytes -> moved += Triple(src.path, target.path, bytes) },
+                progress = { done, total -> progress = "Đang $verb…" to if (total > 0) done.toFloat() / total else 1f },
+            )
         }
         progress = null
         // Let the gallery forget the old paths and index the new ones (folders are scanned recursively).
         MediaScannerConnection.scanFile(ctx, (sources.map { it.path } + dest.path).toTypedArray(), null, null)
         toast = OpResult(out.done, out.failed, out.bytes, verb, "Vào ${folderLabel("${dest.path}/x")} · ${ctx.fmt(out.bytes)}")
-        revision++
-        scan()
+        settle { moved.forEach { (from, to, bytes) -> shiftSizes(this, roots, from, to, bytes, copy = !c.move) } }
     }
 
     /** Null on success, else the message to show under the name field. */
@@ -300,8 +314,7 @@ class CleanerState(val volumes: List<Volume>) {
         val renamed = r.getOrElse { return it.message }
         picked = picked - item.path
         MediaScannerConnection.scanFile(ctx, arrayOf(item.path, renamed.path), null, null)
-        revision++
-        scan()
+        settle { shiftSizes(this, roots, item.path, renamed.path, item.size) }
         return null
     }
 
@@ -316,27 +329,93 @@ class CleanerState(val volumes: List<Volume>) {
         picked = if (item.path in picked) picked - item.path else picked + (item.path to item)
     }
 
-    /** Deletes what the user picked in the folder map, then rescans so sizes and lists match the disk. */
-    suspend fun deletePicked(ctx: Context, items: List<Item>): Pair<Int, Long> {
-        val result = withContext(Dispatchers.IO) { Scanner(roots).deletePicked(items.map { it.path }) }
-        MediaScannerConnection.scanFile(ctx, items.map { it.path }.toTypedArray(), null, null)
-        selected = selected.filter { File(it).exists() }.toSet()
-        picked = picked.filterKeys { File(it).exists() }
-        scan()
-        lastFreed = result.second
-        return result
+    /** Deletes what the user picked in the folder map: into the trash, or for good when [permanent]. */
+    suspend fun deletePicked(ctx: Context, items: List<Item>, permanent: Boolean = false): OpResult {
+        val result = withContext(Dispatchers.IO) { Scanner(roots).deletePicked(items.map { it.path }, trash.takeUnless { permanent }) }
+        return finish(ctx, items, if (permanent) result else 0 to 0L, if (permanent) 0 to 0L else result)
     }
 
-    suspend fun delete(ctx: Context, items: List<Item>): Pair<Int, Long> {
-        val result = withContext(Dispatchers.IO) { Scanner(roots).delete(items) }
+    /** Rule-listed items: rebuildable ones (SAFE) are deleted for good, the rest go to the trash unless [permanent]. */
+    suspend fun delete(ctx: Context, items: List<Item>, permanent: Boolean = false): OpResult {
+        val (forever, toTrash) = if (permanent) items to emptyList() else items.partition { it.verdict.safety == Safety.SAFE }
+        val scanner = Scanner(roots)
+        val (deleted, trashedResult) = withContext(Dispatchers.IO) { scanner.delete(forever) to scanner.delete(toTrash, trash) }
+        return finish(ctx, items, deleted, trashedResult)
+    }
+
+    /** After a delete: history, gallery, lists and sizes updated in place; returns the result card. */
+    private suspend fun finish(ctx: Context, items: List<Item>, deleted: Pair<Int, Long>, trashedResult: Pair<Int, Long>): OpResult {
+        withContext(Dispatchers.IO) {
+            ctx.history().add(History.DELETED, deleted.first, deleted.second, freed = true)
+            ctx.history().add(History.TRASHED, trashedResult.first, trashedResult.second, freed = false)
+        }
+        refreshTrash()
+        val paths = items.map { it.path }.toSet()
         // Let the gallery / MediaStore forget deleted files.
-        MediaScannerConnection.scanFile(ctx, items.map { it.path }.toTypedArray(), null, null)
-        found = withContext(Dispatchers.IO) { found.filter { File(it.path).exists() } }
-        selected = selected - items.map { it.path }.toSet()
-        lastFreed = result.second
-        return result
+        MediaScannerConnection.scanFile(ctx, (paths + trashed.filter { it.original in paths }.map { it.file.path }).toTypedArray(), null, null)
+        settle { items.filterNot { File(it.path).exists() }.forEach { shiftSizes(this, roots, it.path, null, it.size) } }
+        lastFreed = deleted.second
+        if (deleted.first + trashedResult.first > 0) Prefs.markCleaned(ctx)
+        val n = deleted.first + trashedResult.first
+        val bytes = deleted.second + trashedResult.second
+        return if (trashedResult.first > 0) OpResult(n, items.size - n, bytes, note = "Giữ trong thùng rác ${Trash.KEEP_DAYS} ngày, khôi phục được")
+        else OpResult(n, items.size - n, bytes)
+    }
+
+    /** Instead of a full rescan: drops what left the disk from the lists, and lets [shift] fix the folder sizes. */
+    private suspend fun settle(shift: MutableMap<String, Long>.() -> Unit) {
+        val before = folderSizes
+        val (gone, sizes) = withContext(Dispatchers.IO) {
+            (found.map { it.path } + selected + picked.keys).filterNot { File(it).exists() }.toSet() to HashMap(before).apply(shift)
+        }
+        found = found.filterNot { it.path in gone }
+        selected = selected - gone
+        picked = picked - gone
+        folderSizes = sizes
+        revision++
+    }
+
+    val trash = Trash(roots)
+    /** Purge's trash, newest first; drives the Trash card and screen. */
+    var trashed by mutableStateOf(emptyList<Trash.Entry>())
+        private set
+
+    suspend fun refreshTrash() {
+        trashed = withContext(Dispatchers.IO) { trash.list() }
+    }
+
+    /** At start: what has sat in the trash longer than its time is deleted for good. */
+    suspend fun purgeOldTrash(ctx: Context) {
+        withContext(Dispatchers.IO) {
+            val (n, bytes) = trash.purgeOlderThan(Trash.KEEP_DAYS)
+            ctx.history().add(History.AUTO_PURGED, n, bytes, freed = true)
+        }
+        refreshTrash()
+    }
+
+    suspend fun purgeTrash(ctx: Context, entries: List<Trash.Entry>) {
+        val (n, bytes) = withContext(Dispatchers.IO) {
+            trash.purge(entries).also { (n, bytes) -> ctx.history().add(History.PURGED, n, bytes, freed = true) }
+        }
+        refreshTrash()
+        toast = OpResult(n, entries.size - n, bytes, "xóa vĩnh viễn")
+    }
+
+    suspend fun restore(ctx: Context, e: Trash.Entry) {
+        val back = withContext(Dispatchers.IO) { trash.restore(e) }
+        if (back != null) {
+            MediaScannerConnection.scanFile(ctx, arrayOf(e.file.path, back.path), null, null)
+            settle {
+                shiftSizes(this, roots, null, back.path, e.size)
+                if (e.isDir) putAll(sizesUnder(back))
+            }
+        }
+        refreshTrash()
+        toast = OpResult(if (back != null) 1 else 0, if (back != null) 0 else 1, e.size, "khôi phục", "Về ${folderLabel(back?.path ?: e.original)}")
     }
 }
+
+fun Context.history() = History(File(filesDir, "history.tsv"))
 
 sealed interface Screen {
     data object Home : Screen
@@ -344,18 +423,24 @@ sealed interface Screen {
     data class Files(val category: Category) : Screen
     /** Folder map; "" lists the storage volumes. */
     data class Folder(val path: String) : Screen
+    data object Settings : Screen
+    data object Trash : Screen
+    /** Cleaning history; Back returns to the screen it was opened from. */
+    data class History(val back: Screen) : Screen
 }
 
 /** How deep a screen sits, so transitions slide forward when going in and back when going out. */
 private val Screen.depth: Int
     get() = when (this) {
         Screen.Home -> 0
-        Screen.Apps, is Screen.Files -> 1
+        Screen.Apps, is Screen.Files, Screen.Settings, Screen.Trash -> 1
+        is Screen.History -> 2
         is Screen.Folder -> 2 + path.count { it == '/' }
     }
 
 /** One level up: folder to parent folder, volume root to the volume list (or Home), anything else to Home. */
 private fun CleanerState.up(s: Screen): Screen = when {
+    s is Screen.History -> s.back
     s !is Screen.Folder || s.path.isEmpty() -> Screen.Home
     s.path in roots.map { it.path } -> if (volumes.size > 1) Screen.Folder("") else Screen.Home
     else -> Screen.Folder(File(s.path).parent.orEmpty())
@@ -368,14 +453,14 @@ private fun CleanerState.up(s: Screen): Screen = when {
 fun App(resumes: Int) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
-    val state = remember { CleanerState(storageVolumes(ctx)) }
+    val state = remember { CleanerState(storageVolumes(ctx), ctx.cacheDir) }
     val allFiles = remember(resumes) { Environment.isExternalStorageManager() }
     var screen by remember { mutableStateOf<Screen>(Screen.Home) }
     var pending by remember { mutableStateOf<List<Item>?>(null) }
     var pendingPicked by remember { mutableStateOf<List<Item>?>(null) } // from the folder map
     var details by remember { mutableStateOf<Item?>(null) }
     var viewing by remember { mutableStateOf<Item?>(null) }
-    var viewingSelectable by remember { mutableStateOf(true) }
+    var viewingFromFolders by remember { mutableStateOf(false) } // folder-map files toggle state.picked, not state.selected
     var update by remember { mutableStateOf<Update?>(null) }
     // One scroll position per screen (each folder too), kept here so Back returns to the same place.
     val lists = remember { mutableMapOf<Screen, LazyListState>() }
@@ -387,7 +472,11 @@ fun App(resumes: Int) {
             Updater.check(BuildConfig.VERSION_NAME)
         }
     }
-    LaunchedEffect(allFiles) { if (allFiles && state.found.isEmpty()) state.scan() }
+    LaunchedEffect(allFiles) {
+        if (!allFiles) return@LaunchedEffect
+        state.purgeOldTrash(ctx)
+        if (state.found.isEmpty()) state.scan()
+    }
     BackHandler(enabled = screen != Screen.Home) { screen = state.up(screen) }
 
     Box(Modifier.fillMaxSize()) {
@@ -418,18 +507,25 @@ fun App(resumes: Int) {
                                 rescan = { scope.launch { state.scan() } },
                             )
                             Screen.Apps -> AppsScreen(resumes, listOf(s), back = { screen = Screen.Home })
+                            Screen.Settings -> SettingsScreen(
+                                state, listOf(s), back = { screen = Screen.Home },
+                                rescan = { scope.launch { while (state.scanning) delay(200); state.scan() } }, // app-level scope: outlives the screen
+                                openHistory = { screen = Screen.History(Screen.Settings) },
+                            )
+                            Screen.Trash -> TrashScreen(state, listOf(s), back = { screen = Screen.Home }, history = { screen = Screen.History(Screen.Trash) })
+                            is Screen.History -> HistoryScreen(back = { screen = state.up(s) })
                             is Screen.Folder -> FolderScreen(
                                 state, s.path, listOf(s),
                                 open = { screen = Screen.Folder(it) },
                                 up = { screen = state.up(s) },
                                 delete = { pendingPicked = it },
-                                view = { item, selectable ->
-                                    viewingSelectable = selectable
+                                view = { item ->
+                                    viewingFromFolders = true
                                     viewing = item
                                 },
                             )
                             is Screen.Files -> FilesScreen(
-                                state, s.category, listOf(s), back = { screen = Screen.Home }, delete = { pending = it }, preview = { details = it }, view = { viewingSelectable = true; viewing = it },
+                                state, s.category, listOf(s), back = { screen = Screen.Home }, delete = { pending = it }, preview = { details = it }, view = { viewingFromFolders = false; viewing = it },
                             )
                         }
                     }
@@ -442,7 +538,7 @@ fun App(resumes: Int) {
         ModalBottomSheet(onDismissRequest = { details = null }, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
             DetailsSheet(item, item.path in state.selected, state::folderLabel, onPreview = {
                 details = null // the sheet is its own window and would sit above the viewer
-                viewingSelectable = true
+                viewingFromFolders = false
                 viewing = it
             }) { state.toggle(item.path) }
         }
@@ -453,7 +549,7 @@ fun App(resumes: Int) {
     viewing?.let { shown = it }
     AnimatedVisibility(viewing != null, enter = fadeIn(tween(220)) + scaleIn(tween(260, easing = FastOutSlowInEasing), 0.92f), exit = fadeOut(tween(180)) + scaleOut(tween(180), 0.96f)) {
         shown?.let { item ->
-            FileViewer(item, item.path in state.selected, viewingSelectable, toggle = { state.toggle(item.path) }) { viewing = null }
+            FileViewer(item, if (viewingFromFolders) item.path in state.picked else item.path in state.selected, true, toggle = { if (viewingFromFolders) state.togglePicked(item) else state.toggle(item.path) }) { viewing = null }
         }
     }
     // Destination chooser for move / copy; the transfer runs in this scope so closing the chooser can't cancel it.
@@ -469,13 +565,11 @@ fun App(resumes: Int) {
     pending?.let { items ->
         ConfirmDelete(
             items,
+            toTrash = items.any { it.verdict.safety == Safety.CHECK },
             onDismiss = { pending = null },
-            onConfirm = {
+            onConfirm = { permanent ->
                 pending = null
-                scope.launch {
-                    val (n, bytes) = state.delete(ctx, items)
-                    state.toast = OpResult(n, items.size - n, bytes)
-                }
+                scope.launch { state.toast = state.delete(ctx, items, permanent) }
             },
         )
     }
@@ -485,13 +579,11 @@ fun App(resumes: Int) {
         ConfirmDelete(
             items,
             note = if (folders > 0) "Gồm ${plural(folders, "thư mục")} và mọi thứ bên trong." else null,
+            toTrash = true,
             onDismiss = { pendingPicked = null },
-            onConfirm = {
+            onConfirm = { permanent ->
                 pendingPicked = null
-                scope.launch {
-                    val (n, bytes) = state.deletePicked(ctx, items)
-                    state.toast = OpResult(n, items.size - n, bytes)
-                }
+                scope.launch { state.toast = state.deletePicked(ctx, items, permanent) }
             },
         )
     }
@@ -593,22 +685,39 @@ fun BoxScope.ProgressOverlay(label: String, fraction: Float) {
     }
 }
 
+/** [toTrash]: the batch goes to Purge's trash unless the user ticks "delete for good"; [onConfirm] gets that tick. */
 @Composable
-fun ConfirmDelete(items: List<Item>, note: String? = null, onDismiss: () -> Unit, onConfirm: () -> Unit) {
+fun ConfirmDelete(items: List<Item>, note: String? = null, toTrash: Boolean = false, onDismiss: () -> Unit, onConfirm: (permanent: Boolean) -> Unit) {
     val ctx = LocalContext.current
+    var permanent by remember { mutableStateOf(false) }
+    val trashing = toTrash && !permanent
     AlertDialog(
         onDismissRequest = onDismiss,
-        icon = { Icon(Icons.Outlined.DeleteForever, contentDescription = null, tint = MaterialTheme.colorScheme.error) },
+        icon = { Icon(if (trashing) Icons.Outlined.Delete else Icons.Outlined.DeleteForever, contentDescription = null, tint = MaterialTheme.colorScheme.error) },
         title = { Text("Xóa ${plural(items.size, "mục")}?") },
         text = {
             Column {
-                Text("Sẽ giải phóng ${ctx.fmt(items.sumOf { it.size })}.", style = MaterialTheme.typography.bodyLarge)
+                val bytes = ctx.fmt(items.sumOf { it.size })
+                Text(if (trashing) "$bytes sẽ vào thùng rác." else "Sẽ giải phóng $bytes.", style = MaterialTheme.typography.bodyLarge)
                 Spacer(Modifier.height(4.dp))
                 Text(
-                    "Xóa vĩnh viễn. Android không có thùng rác cho các file này.",
-                    color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall,
+                    when {
+                        trashing -> "Giữ ${Trash.KEEP_DAYS} ngày, khôi phục được trong Thùng rác. Sau đó tự xóa hẳn và giải phóng dung lượng."
+                        toTrash -> "Xóa vĩnh viễn, không khôi phục được."
+                        else -> "Xóa vĩnh viễn. Android không có thùng rác cho các file này."
+                    },
+                    color = if (trashing) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.error,
+                    style = MaterialTheme.typography.bodySmall,
                 )
                 note?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold) }
+                if (toTrash) Row(
+                    Modifier.fillMaxWidth().padding(top = 8.dp).clip(RoundedCornerShape(12.dp))
+                        .toggleable(permanent, role = Role.Checkbox) { permanent = it },
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Checkbox(permanent, onCheckedChange = null, modifier = Modifier.padding(8.dp))
+                    Text("Xóa vĩnh viễn, không vào thùng rác", style = MaterialTheme.typography.bodyMedium)
+                }
                 Spacer(Modifier.height(12.dp))
                 items.take(6).forEach {
                     Row(Modifier.padding(vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -624,7 +733,7 @@ fun ConfirmDelete(items: List<Item>, note: String? = null, onDismiss: () -> Unit
             }
         },
         confirmButton = {
-            Button(onClick = onConfirm, colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)) {
+            Button(onClick = { onConfirm(permanent) }, colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)) {
                 Text("Xóa")
             }
         },

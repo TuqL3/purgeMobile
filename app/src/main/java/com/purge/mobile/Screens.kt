@@ -4,6 +4,7 @@ import kotlinx.coroutines.launch
 import androidx.compose.runtime.rememberCoroutineScope
 import android.app.AppOpsManager
 import android.app.usage.StorageStatsManager
+import android.app.usage.UsageStatsManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ApplicationInfo
@@ -77,9 +78,12 @@ import androidx.compose.material.icons.outlined.DeleteSweep
 import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.FolderOpen
+import androidx.compose.material.icons.outlined.Forum
+import androidx.compose.material.icons.outlined.PhotoLibrary
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.OpenInNew
 import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.RestoreFromTrash
 import androidx.compose.material.icons.outlined.SdStorage
 import androidx.compose.material.icons.outlined.Search
@@ -149,6 +153,8 @@ val Category.icon: ImageVector
         Category.OLD_DOWNLOADS -> Icons.Outlined.Download
         Category.DUPLICATES -> Icons.Outlined.ContentCopy
         Category.LARGE -> Icons.Outlined.SdStorage
+        Category.MESSAGING -> Icons.Outlined.Forum
+        Category.SIMILAR -> Icons.Outlined.PhotoLibrary
     }
 
 val Category.accent: Color
@@ -160,6 +166,8 @@ val Category.accent: Color
         Category.OLD_DOWNLOADS -> Color(0xFF5E35B1)
         Category.DUPLICATES -> Color(0xFFF4511E)
         Category.LARGE -> Color(0xFFD81B60)
+        Category.MESSAGING -> Color(0xFF00897B)
+        Category.SIMILAR -> Color(0xFF8E24AA)
     }
 
 val Category.blurb: String
@@ -171,6 +179,8 @@ val Category.blurb: String
         Category.OLD_DOWNLOADS -> "File trong Download không đụng tới hơn 90 ngày."
         Category.DUPLICATES -> "Bản sao giống hệt nhau, kể cả trong WhatsApp và Telegram. Luôn giữ lại một bản."
         Category.LARGE -> "File của bạn trên 50 MB, như video và file nén."
+        Category.MESSAGING -> "Ảnh, video WhatsApp, Telegram, Zalo đã nhận hoặc gửi hơn 30 ngày. Thường vẫn còn trong cuộc trò chuyện."
+        Category.SIMILAR -> "Ảnh chụp liên tiếp gần giống nhau. Luôn giữ lại tấm lớn nhất trong mỗi nhóm."
     }
 
 /** Every rule in a category gives the same label; see Rules.classify. */
@@ -180,12 +190,12 @@ val Category.safety: Safety
 val Safety.explain: String
     get() = when (this) {
         Safety.SAFE -> "Sẽ tự tạo lại hoặc không còn dùng. Không mất dữ liệu cá nhân."
-        Safety.CHECK -> "Đây là file của bạn. Chạm để xem trước khi xóa: xóa là mất vĩnh viễn."
+        Safety.CHECK -> "Đây là file của bạn. Chạm để xem trước khi xóa. File xóa nằm trong thùng rác ${Trash.KEEP_DAYS} ngày."
     }
 
 fun plural(n: Int, word: String) = "$n $word" // Vietnamese nouns have no plural form
 
-private fun ago(time: Long): CharSequence =
+internal fun ago(time: Long): CharSequence =
     if (System.currentTimeMillis() - time < DateUtils.MINUTE_IN_MILLIS) "vừa xong" else DateUtils.getRelativeTimeSpanString(time)
 
 // ---------- Shared components ----------
@@ -256,7 +266,7 @@ fun TopBar(title: String, subtitle: String?, back: () -> Unit) {
 }
 
 @Composable
-private fun whiteCard() = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLowest)
+internal fun whiteCard() = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLowest)
 
 // ---------- Home ----------
 
@@ -278,6 +288,8 @@ fun HomeScreen(state: CleanerState, list: LazyListState, open: (Screen) -> Unit,
                         Text("Purge", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
                         Text("Giải phóng dung lượng an toàn", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
+                    FilledTonalIconButton(onClick = { open(Screen.Settings) }) { Icon(Icons.Outlined.Settings, contentDescription = "Cài đặt") }
+                    Spacer(Modifier.width(8.dp))
                     FilledTonalIconButton(onClick = rescan, enabled = !state.scanning) { Icon(Icons.Outlined.Refresh, contentDescription = "Quét lại") }
                 }
             }
@@ -309,6 +321,15 @@ fun HomeScreen(state: CleanerState, list: LazyListState, open: (Screen) -> Unit,
                         unit = if (state.volumes.size > 1) "${state.volumes.size} bộ nhớ" else "Bộ nhớ trong",
                         loading = state.scanning && state.folderSizes.isEmpty(),
                     ) { open(Screen.Folder(if (state.volumes.size > 1) "" else state.roots.first().path)) }
+                }
+            }
+            item {
+                Box(Modifier.entrance(5 + Category.entries.size, intro)) {
+                    NavCard(
+                        Icons.Outlined.Delete, Category.TRASH.accent, "Thùng rác",
+                        "Mục đã xóa nằm đây ${Trash.KEEP_DAYS} ngày, khôi phục được, rồi tự xóa hẳn.", null,
+                        bytes = state.trashed.sumOf { it.size }, unit = plural(state.trashed.size, "mục"), loading = false,
+                    ) { open(Screen.Trash) }
                 }
             }
             item {
@@ -811,6 +832,7 @@ private fun DetailRow(label: String, value: String) {
 
 data class AppInfo(
     val pkg: String, val label: String, val appBytes: Long, val dataBytes: Long, val cacheBytes: Long, val system: Boolean,
+    val lastUsed: Long = 0, // 0 = no record in the last 90 days
 ) {
     val total get() = appBytes + dataBytes + cacheBytes
 }
@@ -828,13 +850,19 @@ fun loadApps(ctx: Context): List<AppInfo> {
     val stats = ctx.getSystemService(StorageStatsManager::class.java)
     val launchable = pm.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), 0)
         .map { it.activityInfo.packageName }.toSet()
+    val now = System.currentTimeMillis()
+    // Without usage data nobody may look "unused": pretend every app was just used.
+    val used = if (hasUsageAccess(ctx)) runCatching {
+        ctx.getSystemService(UsageStatsManager::class.java).queryAndAggregateUsageStats(now - USAGE_WINDOW_DAYS * Rules.DAY, now)
+    }.getOrNull() else null
     return pm.getInstalledApplications(0)
         .filter { it.packageName != ctx.packageName && (!it.isSystem || it.packageName in launchable) }
         .map { ai ->
             val s = runCatching { stats.queryStatsForPackage(ai.storageUuid, ai.packageName, Process.myUserHandle()) }.getOrNull()
             // StorageStats.dataBytes includes the cache; split them for display.
             val cache = s?.cacheBytes ?: 0
-            AppInfo(ai.packageName, pm.getApplicationLabel(ai).toString(), s?.appBytes ?: 0, ((s?.dataBytes ?: 0) - cache).coerceAtLeast(0), cache, ai.isSystem)
+            AppInfo(ai.packageName, pm.getApplicationLabel(ai).toString(), s?.appBytes ?: 0, ((s?.dataBytes ?: 0) - cache).coerceAtLeast(0), cache, ai.isSystem,
+                lastUsed = if (used == null) now else used[ai.packageName]?.lastTimeUsed ?: 0)
         }
         .sortedWith(compareByDescending<AppInfo> { it.total }.thenBy { it.label.lowercase() })
 }
@@ -859,6 +887,9 @@ fun AppsScreen(resumes: Int, scroll: LazyListState, back: () -> Unit) {
     }
     val list = apps.orEmpty()
     val maxTotal = list.maxOfOrNull { it.total }?.coerceAtLeast(1) ?: 1
+    var onlyUnused by remember { mutableStateOf(false) }
+    val now = System.currentTimeMillis()
+    val shown = if (onlyUnused && usage) list.filter { !it.system && daysUnused(it.lastUsed, now) != null } else list // list is sorted by size
 
     Column(Modifier.fillMaxSize()) {
         TopBar("Ứng dụng", apps?.let { plural(it.size, "ứng dụng") + if (usage) " · ${ctx.fmt(it.sumOf { a -> a.total })}" else "" }, back)
@@ -898,8 +929,20 @@ fun AppsScreen(resumes: Int, scroll: LazyListState, back: () -> Unit) {
                     }
                 }
             }
+            item {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(selected = !onlyUnused, onClick = { onlyUnused = false }, label = { Text("Tất cả") })
+                    FilterChip(selected = onlyUnused, onClick = { onlyUnused = true }, label = { Text("Lâu không dùng") })
+                }
+            }
+            if (onlyUnused && !usage) item {
+                Text("Cần cấp quyền truy cập sử dụng để biết app nào lâu không dùng.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
             if (apps == null) item { LinearProgressIndicator(Modifier.fillMaxWidth()) }
-            items(list, key = { it.pkg }) { a -> AppRow(a, usage, maxTotal, Modifier.animateItem()) }
+            else if (onlyUnused && usage && shown.isEmpty()) item {
+                Text("Không có app nào bỏ không quá $UNUSED_DAYS ngày.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            items(shown, key = { it.pkg }) { a -> AppRow(a, usage, maxTotal, Modifier.animateItem()) }
         }
     }
 }
@@ -929,6 +972,8 @@ private fun AppRow(a: AppInfo, usage: Boolean, maxTotal: Long, modifier: Modifie
                         "App ${ctx.fmt(a.appBytes)} · Dữ liệu ${ctx.fmt(a.dataBytes)} · Cache ${ctx.fmt(a.cacheBytes)}",
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
+                    val idle = if (a.system) null else daysUnused(a.lastUsed, System.currentTimeMillis())
+                    if (idle != null) Text(unusedLabel(idle), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
                     // Android has no API for this; App info → Storage → Clear cache is the only way.
                     if (a.cacheBytes > 0) TextButton(
                         onClick = {

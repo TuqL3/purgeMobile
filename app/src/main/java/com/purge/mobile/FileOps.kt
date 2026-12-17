@@ -55,9 +55,14 @@ class FileOps(private val roots: List<File>) {
     /**
      * Copies or moves [sources] into [dest]. A name already taken gets " (1)". A folder never goes into
      * itself. A move inside one volume is a rename; across volumes it copies, then deletes the source only
-     * once every byte is copied. [progress] gets bytes done and total.
+     * once every byte is copied. [moved] gets each source, where it landed and its bytes. [progress] gets bytes
+     * done and total.
      */
-    fun transfer(sources: List<File>, dest: File, move: Boolean, progress: (Long, Long) -> Unit = { _, _ -> }): Outcome {
+    fun transfer(
+        sources: List<File>, dest: File, move: Boolean,
+        moved: (File, File, Long) -> Unit = { _, _, _ -> },
+        progress: (Long, Long) -> Unit = { _, _ -> },
+    ): Outcome {
         if (!canReceive(dest)) return Outcome(0, sources.size, 0)
         val total = sources.sumOf { sizeOf(it) }
         var copied = 0L
@@ -85,6 +90,7 @@ class FileOps(private val roots: List<File>) {
             if (success) {
                 done++
                 bytes += size
+                moved(src, target, size)
             }
         }
         return Outcome(done, sources.size - done, bytes)
@@ -113,7 +119,7 @@ class FileOps(private val roots: List<File>) {
         }
     }
 
-    private fun deleteTree(f: File): Boolean {
+    internal fun deleteTree(f: File): Boolean {
         if (isDir(f)) f.listFiles()?.forEach { deleteTree(it) }
         return f.delete() || !Files.exists(f.toPath(), LinkOption.NOFOLLOW_LINKS)
     }

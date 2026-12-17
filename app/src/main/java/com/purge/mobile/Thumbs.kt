@@ -61,9 +61,10 @@ enum class FileKind(val icon: ImageVector, val color: Color, val previewable: Bo
     OTHER(Icons.Outlined.FilePresent, Color(0xFF546E7A)),
 }
 
-private val IMAGE_EXT = setOf("jpg", "jpeg", "png", "webp", "gif", "heic", "heif", "bmp")
-private val VIDEO_EXT = setOf("mp4", "mkv", "mov", "webm", "3gp", "avi", "m4v")
-private val AUDIO_EXT = setOf("mp3", "m4a", "aac", "wav", "flac", "ogg", "opus", "amr")
+// Shared with Viewer.kt (union of both screens' needs).
+internal val IMAGE_EXT = setOf("jpg", "jpeg", "png", "webp", "gif", "heic", "heif", "bmp", "avif")
+internal val VIDEO_EXT = setOf("mp4", "mkv", "mov", "webm", "3gp", "avi", "m4v", "ts")
+internal val AUDIO_EXT = setOf("mp3", "m4a", "aac", "wav", "flac", "ogg", "opus", "amr", "mid")
 private val ARCHIVE_EXT = setOf("zip", "rar", "7z", "tar", "gz", "xz", "obb")
 private val DOC_EXT = setOf("pdf", "doc", "docx", "xls", "xlsx", "ppt", "pptx", "txt", "csv", "epub")
 private val TEMP_EXT = setOf("crdownload", "part", "partial", "tmp", "temp", "log")
