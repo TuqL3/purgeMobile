@@ -33,6 +33,11 @@ class RulesTest {
         assertEquals(Category.JUNK, Rules.classify("DCIM/Camera/.pending-1700000000-IMG.jpg", 10, now - 2 * day, now)?.category)
         assertEquals(Category.TRASH, Rules.classify("DCIM/Camera/.trashed-1700000000-IMG.jpg", 10, now, now)?.category)
         assertNull(Rules.classify("DCIM/Camera/.hidden.jpg", Rules.LARGE_BYTES, now, now))
+        // Hidden app folders: only big files, never as safe; no empty-folder listing.
+        val big = Rules.classify("Android/media/com.whatsapp/WhatsApp/Media/.Statuses/s.mp4", Rules.LARGE_BYTES, now, now)
+        assertEquals(Category.LARGE to Safety.CHECK, big?.category to big?.safety)
+        assertNull(Rules.classify("Telegram/.cache/old.tmp", 10, 0, now))
+        assertNull(Rules.emptyFolder("Telegram/.cache/x"))
     }
 
     @Test
@@ -41,8 +46,8 @@ class RulesTest {
         assertFalse(Rules.canEnter("Android/obb"))
         assertFalse(Rules.canEnter("Android/data/com.whatsapp"))
         assertTrue(Rules.canEnter("Android/media/com.whatsapp/WhatsApp/Media"))
-        assertFalse(Rules.canEnter("Android/media/com.whatsapp/WhatsApp/Media/.Statuses"))
-        assertFalse(Rules.canEnter("WhatsApp/.Shared"))
+        assertTrue(Rules.canEnter("Android/media/com.whatsapp/WhatsApp/Media/.Statuses")) // full scan: hidden folders too
+        assertTrue(Rules.canEnter("WhatsApp/.Shared"))
         assertTrue(Rules.canEnter("DCIM/.thumbnails"))
 
         val root = Files.createTempDirectory("root").toFile()
@@ -53,7 +58,7 @@ class RulesTest {
         val shared = File(root, "Android/media/com.x/v.mp4").apply { parentFile!!.mkdirs(); writeText("a") }
         assertTrue(Rules.isDeletable(root, shared))
         assertFalse(Rules.isDeletable(root, File(root, "Android/media")))
-        assertFalse(Rules.isDeletable(root, hidden))
+        assertNull(Rules.classify(".secret/a.tmp", 10, 0, now)) // small files in hidden app folders are never listed
         assertFalse(Rules.isDeletable(root, File(root, "Download")))
         assertFalse(Rules.isDeletable(root, File(root, "Download/../..")))
         assertFalse(Rules.isDeletable(root, root))
@@ -90,5 +95,32 @@ class RulesTest {
         assertFalse(original.exists())
         assertTrue(copy.exists())
         root.deleteRecursively()
+    }
+
+    @Test
+    fun fullScanAcrossVolumes() {
+        val internal = Files.createTempDirectory("internal").toFile()
+        val sd = Files.createTempDirectory("sd").toFile()
+        val bytes = ByteArray(200 * 1024) { 3 }
+        // The older copy sits in a hidden app folder; the visible copy must be the one kept.
+        val hiddenCopy = File(internal, "App/.cache/p.jpg").apply { parentFile!!.mkdirs(); writeBytes(bytes); setLastModified(System.currentTimeMillis() - 10 * day) }
+        val visible = File(internal, "DCIM/Camera/p.jpg").apply { parentFile!!.mkdirs(); writeBytes(bytes) }
+        visible.setLastModified(System.currentTimeMillis() - 5 * day)
+        val sdCopy = File(sd, "Pictures/p.jpg").apply { parentFile!!.mkdirs(); writeBytes(bytes) } // newest
+        File(internal, "App/.cache/note.txt").writeText("hidden, still counted")
+
+        val scanner = Scanner(listOf(internal, sd))
+        val dups = scanner.scan().filter { it.verdict.category == Category.DUPLICATES }
+        assertEquals(setOf(hiddenCopy.path, sdCopy.path), dups.map { it.path }.toSet())
+        assertTrue(dups.all { it.keep == visible.path })
+        // Folder sizes roll up to each volume root, hidden files included.
+        assertEquals(2L * bytes.size + "hidden, still counted".length, scanner.folderSizes[internal.path])
+        assertEquals(bytes.size.toLong(), scanner.folderSizes[sd.path])
+        // Deleting works on the second volume too.
+        assertEquals(2, scanner.delete(dups).first)
+        assertFalse(sdCopy.exists())
+        assertTrue(visible.exists())
+        internal.deleteRecursively()
+        sd.deleteRecursively()
     }
 }

@@ -37,6 +37,7 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -73,6 +74,7 @@ import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.DeleteSweep
 import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.Folder
+import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.OpenInNew
 import androidx.compose.material.icons.outlined.Refresh
@@ -82,6 +84,7 @@ import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material.icons.outlined.TaskAlt
 import androidx.compose.material.icons.outlined.TouchApp
+import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -159,13 +162,13 @@ val Category.accent: Color
 
 val Category.blurb: String
     get() = when (this) {
-        Category.JUNK -> "Thumbnail caches, unfinished downloads and saves, temp and log files."
-        Category.EMPTY_FOLDERS -> "Folders with nothing inside, often left by apps you removed."
-        Category.TRASH -> "Photos and videos you deleted in the gallery. Android removes them within 30 days."
-        Category.APKS -> "Installer files. Apps stay installed if you delete these."
-        Category.OLD_DOWNLOADS -> "Files in Download you have not touched for over 90 days."
-        Category.DUPLICATES -> "Identical copies, including in WhatsApp and Telegram. The oldest copy is kept."
-        Category.LARGE -> "Your own files over 50 MB, such as videos and archives."
+        Category.JUNK -> "Cache ảnh thu nhỏ, file tải dở, file tạm và file log."
+        Category.EMPTY_FOLDERS -> "Thư mục không chứa gì, thường do app đã gỡ để lại."
+        Category.TRASH -> "Ảnh và video đã xóa trong thư viện. Android tự xóa hẳn sau 30 ngày."
+        Category.APKS -> "File cài đặt. Xóa file này không gỡ app."
+        Category.OLD_DOWNLOADS -> "File trong Download không đụng tới hơn 90 ngày."
+        Category.DUPLICATES -> "Bản sao giống hệt nhau, kể cả trong WhatsApp và Telegram. Luôn giữ lại một bản."
+        Category.LARGE -> "File của bạn trên 50 MB, như video và file nén."
     }
 
 /** Every rule in a category gives the same label; see Rules.classify. */
@@ -174,14 +177,14 @@ val Category.safety: Safety
 
 val Safety.explain: String
     get() = when (this) {
-        Safety.SAFE -> "Rebuilt automatically or no longer used. Nothing personal is lost."
-        Safety.CHECK -> "These are your files. Tap one to preview it before you delete: deletion is permanent."
+        Safety.SAFE -> "Sẽ tự tạo lại hoặc không còn dùng. Không mất dữ liệu cá nhân."
+        Safety.CHECK -> "Đây là file của bạn. Chạm để xem trước khi xóa: xóa là mất vĩnh viễn."
     }
 
-fun plural(n: Int, word: String) = "$n $word" + if (n == 1) "" else "s"
+fun plural(n: Int, word: String) = "$n $word" // Vietnamese nouns have no plural form
 
 private fun ago(time: Long): CharSequence =
-    if (System.currentTimeMillis() - time < DateUtils.MINUTE_IN_MILLIS) "just now" else DateUtils.getRelativeTimeSpanString(time)
+    if (System.currentTimeMillis() - time < DateUtils.MINUTE_IN_MILLIS) "vừa xong" else DateUtils.getRelativeTimeSpanString(time)
 
 // ---------- Shared components ----------
 
@@ -235,14 +238,14 @@ fun SafetyPill(s: Safety) {
     ) {
         Icon(if (s == Safety.SAFE) Icons.Filled.CheckCircle else Icons.Filled.Visibility, null, Modifier.size(12.dp), tint = c)
         Spacer(Modifier.width(4.dp))
-        Text(if (s == Safety.SAFE) "Safe" else "Check first", style = MaterialTheme.typography.labelSmall, color = c, fontWeight = FontWeight.SemiBold)
+        Text(if (s == Safety.SAFE) "An toàn" else "Cần xem", style = MaterialTheme.typography.labelSmall, color = c, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
     }
 }
 
 @Composable
 fun TopBar(title: String, subtitle: String?, back: () -> Unit) {
     Row(Modifier.fillMaxWidth().padding(start = 4.dp, end = 16.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-        IconButton(onClick = back) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back") }
+        IconButton(onClick = back) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Quay lại") }
         Column {
             Text(title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
             if (subtitle != null) Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -271,16 +274,16 @@ fun HomeScreen(state: CleanerState, list: LazyListState, open: (Screen) -> Unit,
                 Row(Modifier.padding(start = 4.dp, bottom = 4.dp).entrance(0, intro), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text("Purge", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
-                        Text("Free up space, safely", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("Giải phóng dung lượng an toàn", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
-                    FilledTonalIconButton(onClick = rescan, enabled = !state.scanning) { Icon(Icons.Outlined.Refresh, contentDescription = "Scan again") }
+                    FilledTonalIconButton(onClick = rescan, enabled = !state.scanning) { Icon(Icons.Outlined.Refresh, contentDescription = "Quét lại") }
                 }
             }
             item { Box(Modifier.entrance(1, intro)) { StorageCard(state) } }
             item { Box(Modifier.entrance(2, intro)) { CleanCard(state, safe, cleanSafe) } }
             item {
                 Text(
-                    "Review by category", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold,
+                    "Xem theo nhóm", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold,
                     modifier = Modifier.padding(start = 4.dp, top = 8.dp).entrance(3, intro),
                 )
             }
@@ -290,7 +293,7 @@ fun HomeScreen(state: CleanerState, list: LazyListState, open: (Screen) -> Unit,
                     NavCard(
                         c.icon, c.accent, c.title, c.blurb, c.safety,
                         bytes = if (c == Category.EMPTY_FOLDERS) null else items.sumOf { it.size },
-                        unit = if (c == Category.EMPTY_FOLDERS) plural(items.size, "folder") else plural(items.size, "item"),
+                        unit = if (c == Category.EMPTY_FOLDERS) plural(items.size, "thư mục") else plural(items.size, "mục"),
                         loading = state.scanning && items.isEmpty(),
                     ) { open(Screen.Files(c)) }
                 }
@@ -298,8 +301,19 @@ fun HomeScreen(state: CleanerState, list: LazyListState, open: (Screen) -> Unit,
             item {
                 Box(Modifier.entrance(4 + Category.entries.size, intro)) {
                     NavCard(
-                        Icons.Outlined.Apps, MaterialTheme.colorScheme.primary, "Apps",
-                        "See which apps use the most space, clear caches or uninstall.", null, null, "", false,
+                        Icons.Outlined.FolderOpen, Color(0xFF00897B), "Tất cả thư mục",
+                        "Mọi thư mục trên máy và dung lượng của chúng, kể cả thư mục ẩn.", null,
+                        bytes = state.roots.sumOf { state.folderSizes[it.path] ?: 0 },
+                        unit = if (state.volumes.size > 1) "${state.volumes.size} bộ nhớ" else "Bộ nhớ trong",
+                        loading = state.scanning && state.folderSizes.isEmpty(),
+                    ) { open(Screen.Folder(if (state.volumes.size > 1) "" else state.roots.first().path)) }
+                }
+            }
+            item {
+                Box(Modifier.entrance(5 + Category.entries.size, intro)) {
+                    NavCard(
+                        Icons.Outlined.Apps, MaterialTheme.colorScheme.primary, "Ứng dụng",
+                        "Xem app nào tốn chỗ nhất, xóa cache hoặc gỡ cài đặt.", null, null, "", false,
                     ) { open(Screen.Apps) }
                 }
             }
@@ -308,7 +322,7 @@ fun HomeScreen(state: CleanerState, list: LazyListState, open: (Screen) -> Unit,
                     Icon(Icons.Outlined.Shield, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                     Spacer(Modifier.width(10.dp))
                     Text(
-                        "Purge never opens Android/data, Android/obb or hidden app folders, and deletes nothing until you confirm.",
+                        "Purge không bao giờ mở Android/data, Android/obb, và không xóa gì cho tới khi bạn xác nhận.",
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
@@ -320,9 +334,10 @@ fun HomeScreen(state: CleanerState, list: LazyListState, open: (Screen) -> Unit,
 @Composable
 fun StorageCard(state: CleanerState) {
     val ctx = LocalContext.current
-    val stat = remember(state.found) { StatFs(state.root.path) }
-    val total = stat.totalBytes
-    val free = stat.availableBytes
+    // All volumes together: internal storage plus any SD card or USB drive.
+    val stats = remember(state.found) { state.roots.map { StatFs(it.path) } }
+    val total = stats.sumOf { it.totalBytes }
+    val free = stats.sumOf { it.availableBytes }
     val used = total - free
     val review = state.found.sumOf { it.size }.coerceAtMost(used)
     val reviewColor = Color(0xFFFFA000)
@@ -332,16 +347,16 @@ fun StorageCard(state: CleanerState) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     val pct by animateFloatAsState(used * 100f / total, tween(900), label = "pct")
                     Text("${pct.toInt()}%", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-                    Text("used", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("đã dùng", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
             Spacer(Modifier.width(20.dp))
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Storage", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                Legend(MaterialTheme.colorScheme.primary, "Used", used - review)
-                Legend(reviewColor, "Found to review", review)
-                Legend(MaterialTheme.colorScheme.surfaceVariant, "Free", free)
-                Text("${ctx.fmt(total)} total", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("Bộ nhớ", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                Legend(MaterialTheme.colorScheme.primary, "Đã dùng", used - review)
+                Legend(reviewColor, "Cần xem lại", review)
+                Legend(MaterialTheme.colorScheme.surfaceVariant, "Còn trống", free)
+                Text("Tổng ${ctx.fmt(total)}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
     }
@@ -402,10 +417,10 @@ fun CleanCard(state: CleanerState, safe: List<Item>, cleanSafe: () -> Unit) {
                         RadarScan(Modifier.size(72.dp))
                         Spacer(Modifier.width(16.dp))
                         Column(Modifier.weight(1f)) {
-                            Text("Scanning your storage…", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                            Text("Đang quét bộ nhớ…", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                             Text("%,d files checked".format(state.scannedFiles), style = MaterialTheme.typography.bodyMedium)
                             Text(
-                                state.scanDir.ifEmpty { "Internal storage" }, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                state.scanDir.ifEmpty { "Bộ nhớ trong" }, maxLines = 1, overflow = TextOverflow.Ellipsis,
                                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.7f),
                             )
                         }
@@ -414,21 +429,21 @@ fun CleanCard(state: CleanerState, safe: List<Item>, cleanSafe: () -> Unit) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Icon(Icons.Filled.CheckCircle, null, Modifier.size(18.dp), tint = Safety.SAFE.color())
                             Spacer(Modifier.width(6.dp))
-                            Text("Safe to clean", style = MaterialTheme.typography.labelLarge)
+                            Text("Dọn an toàn", style = MaterialTheme.typography.labelLarge)
                         }
                         val bytes = safe.sumOf { it.size }
                         // Only empty folders left: a count says more than "0 B".
                         if (bytes > 0) AnimatedBytes(bytes, MaterialTheme.typography.displaySmall)
-                        else Text(plural(safe.size, "item"), style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.Bold)
+                        else Text(plural(safe.size, "mục"), style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.Bold)
                         Text(
-                            "${plural(safe.size, "item")}: caches, temp files and empty folders. Nothing personal.",
+                            "${plural(safe.size, "mục")}: cache, file tạm và thư mục rỗng. Không có dữ liệu cá nhân.",
                             style = MaterialTheme.typography.bodyMedium,
                         )
                         Spacer(Modifier.height(16.dp))
                         Button(onClick = cleanSafe, modifier = Modifier.fillMaxWidth().height(52.dp)) {
                             Icon(Icons.Outlined.DeleteSweep, null)
                             Spacer(Modifier.width(8.dp))
-                            Text("Clean safe items", style = MaterialTheme.typography.titleSmall)
+                            Text("Dọn mục an toàn", style = MaterialTheme.typography.titleSmall)
                         }
                     }
                     Phase.FREED -> Row(verticalAlignment = Alignment.CenterVertically) {
@@ -436,18 +451,18 @@ fun CleanCard(state: CleanerState, safe: List<Item>, cleanSafe: () -> Unit) {
                         Spacer(Modifier.width(16.dp))
                         Column {
                             Row(verticalAlignment = Alignment.Bottom) {
-                                Text("Freed ", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+                                Text("Đã giải phóng ", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
                                 AnimatedBytes(state.lastFreed, MaterialTheme.typography.titleLarge)
                             }
-                            Text("All safe items are gone. Review the categories below for more.", style = MaterialTheme.typography.bodyMedium)
+                            Text("Đã dọn hết mục an toàn. Xem các nhóm bên dưới để dọn thêm.", style = MaterialTheme.typography.bodyMedium)
                         }
                     }
                     Phase.TIDY -> Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(Icons.Outlined.TaskAlt, null, Modifier.size(40.dp), tint = MaterialTheme.colorScheme.primary)
                         Spacer(Modifier.width(14.dp))
                         Column {
-                            Text("Nothing safe to clean", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                            Text("Your phone is tidy. Check the categories below for files you may not need.", style = MaterialTheme.typography.bodyMedium)
+                            Text("Không có gì cần dọn", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                            Text("Máy đã gọn. Xem các nhóm bên dưới để tìm file có thể không cần.", style = MaterialTheme.typography.bodyMedium)
                         }
                     }
                 }
@@ -503,7 +518,8 @@ fun NavCard(
             Spacer(Modifier.width(14.dp))
             Column(Modifier.weight(1f)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                    // Title gives way to the pill on narrow rows, so the safety label is always whole.
+                    Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
                     if (safety != null) {
                         Spacer(Modifier.width(8.dp))
                         SafetyPill(safety)
@@ -529,10 +545,10 @@ fun NavCard(
 
 // ---------- Category detail ----------
 
-private enum class Sort(val label: String) { SIZE("Largest"), DATE("Oldest"), NAME("Name") }
+private enum class Sort(val label: String) { SIZE("Lớn nhất"), DATE("Cũ nhất"), NAME("Tên") }
 
 @Composable
-fun FilesScreen(state: CleanerState, c: Category, back: () -> Unit, delete: (List<Item>) -> Unit, preview: (Item) -> Unit) {
+fun FilesScreen(state: CleanerState, c: Category, back: () -> Unit, delete: (List<Item>) -> Unit, preview: (Item) -> Unit, view: (Item) -> Unit) {
     val ctx = LocalContext.current
     val haptics = LocalHapticFeedback.current
     var sort by remember { mutableStateOf(Sort.SIZE) }
@@ -550,7 +566,7 @@ fun FilesScreen(state: CleanerState, c: Category, back: () -> Unit, delete: (Lis
     if (sel.isNotEmpty()) lastSel = sel
 
     Column(Modifier.fillMaxSize()) {
-        TopBar(c.title, "${plural(all.size, "item")} · ${ctx.fmt(all.sumOf { it.size })}", back)
+        TopBar(c.title, "${plural(all.size, "mục")} · ${ctx.fmt(all.sumOf { it.size })}", back)
         LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             item(key = "info") {
                 Card(shape = RoundedCornerShape(20.dp), colors = CardDefaults.cardColors(containerColor = c.accent.copy(alpha = 0.08f))) {
@@ -576,21 +592,22 @@ fun FilesScreen(state: CleanerState, c: Category, back: () -> Unit, delete: (Lis
                             val paths = all.map { it.path }.toSet()
                             state.selected = if (allSelected) state.selected - paths else state.selected + paths
                             haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        }) { Text(if (allSelected) "None" else "All") }
+                        }) { Text(if (allSelected) "Bỏ chọn" else "Chọn hết") }
                     }
                     Row(Modifier.padding(start = 4.dp, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically) {
                         Icon(Icons.Outlined.TouchApp, null, Modifier.size(14.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                         Spacer(Modifier.width(6.dp))
-                        Text("Tap a file to preview it · tick to select", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("Chạm file để xem trước · tick để chọn", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
             }
             if (all.isEmpty()) item(key = "empty") { EmptyState(state.scanning) }
             items(all, key = { it.path }) { item ->
                 FileRow(
-                    item, item.path in state.selected, state.root,
+                    item, item.path in state.selected, state.folderLabel(item.path),
                     modifier = Modifier.animateItem(),
                     onOpen = { preview(item) },
+                    onThumb = { view(item) },
                 ) {
                     state.toggle(item.path)
                     haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -605,13 +622,13 @@ fun FilesScreen(state: CleanerState, c: Category, back: () -> Unit, delete: (Lis
             Surface(tonalElevation = 3.dp, shadowElevation = 12.dp) {
                 Row(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 20.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
-                        Text("${lastSel.size} selected", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                        Text("Đã chọn ${lastSel.size}", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
                         AnimatedBytes(lastSel.sumOf { it.size }, MaterialTheme.typography.bodySmall, FontWeight.Normal, MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     Button(onClick = { delete(sel) }, colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)) {
                         Icon(Icons.Outlined.Delete, null, Modifier.size(18.dp))
                         Spacer(Modifier.width(6.dp))
-                        Text("Delete")
+                        Text("Xóa")
                     }
                 }
             }
@@ -625,21 +642,20 @@ private fun EmptyState(scanning: Boolean) {
         if (scanning) {
             RadarScan(Modifier.size(96.dp))
             Spacer(Modifier.height(16.dp))
-            Text("Scanning…", style = MaterialTheme.typography.bodyLarge)
+            Text("Đang quét…", style = MaterialTheme.typography.bodyLarge)
         } else {
             Icon(Icons.Outlined.TaskAlt, null, Modifier.size(56.dp), tint = MaterialTheme.colorScheme.primary)
             Spacer(Modifier.height(12.dp))
-            Text("Nothing here", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-            Text("No files in this category.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text("Không có gì", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+            Text("Nhóm này không có file nào.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }
 
 @Composable
-fun FileRow(item: Item, checked: Boolean, root: File, modifier: Modifier = Modifier, onOpen: () -> Unit, toggle: () -> Unit) {
+fun FileRow(item: Item, checked: Boolean, folder: String, modifier: Modifier = Modifier, onOpen: () -> Unit, onThumb: () -> Unit, toggle: () -> Unit) {
     val ctx = LocalContext.current
     val f = File(item.path)
-    val folder = f.parent.orEmpty().removePrefix(root.path).trimStart('/').ifEmpty { "Internal storage" }
     val bg by animateColorAsState(
         if (checked) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainerLowest,
         tween(250), label = "rowBg",
@@ -651,12 +667,13 @@ fun FileRow(item: Item, checked: Boolean, root: File, modifier: Modifier = Modif
         modifier = modifier.graphicsLayer { scaleX = scale; scaleY = scale },
     ) {
         Row(Modifier.fillMaxWidth().padding(start = 12.dp, top = 10.dp, bottom = 10.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            FileThumb(item)
+            // The thumbnail jumps straight to the full-screen preview; the rest of the row opens details.
+            Box(Modifier.clip(RoundedCornerShape(14.dp)).clickable(onClick = onThumb)) { FileThumb(item) }
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
                 Text(displayName(f.name), style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(
-                    "in $folder · ${ago(item.modified)}",
+                    "trong $folder · ${ago(item.modified)}",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )
@@ -664,7 +681,7 @@ fun FileRow(item: Item, checked: Boolean, root: File, modifier: Modifier = Modif
             }
             Spacer(Modifier.width(8.dp))
             Column(horizontalAlignment = Alignment.End) {
-                Text(if (f.isDirectory) "Empty" else ctx.fmt(item.size), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                Text(if (f.isDirectory) "Trống" else ctx.fmt(item.size), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
                 Checkbox(checked, onCheckedChange = { toggle() })
             }
         }
@@ -678,15 +695,20 @@ fun displayName(name: String): String =
 // ---------- Details sheet ----------
 
 @Composable
-fun DetailsSheet(item: Item, selected: Boolean, root: File, toggle: () -> Unit) {
+fun DetailsSheet(item: Item, selected: Boolean, folderOf: (String) -> String, onPreview: (Item) -> Unit, toggle: () -> Unit) {
     val ctx = LocalContext.current
     val f = File(item.path)
     val isApk = kindOf(item) == FileKind.APK
+    val canPreview = previewKindOf(item.path, f.isDirectory) != PreviewKind.NONE
     val apk by produceState<ApkInfo?>(null, item.path) {
         if (isApk) value = withContext(Dispatchers.IO) { apkInfo(ctx, item.path) }
     }
     Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 24.dp)) {
-        LargePreview(item, Modifier.fillMaxWidth().aspectRatio(16f / 10f))
+        LargePreview(
+            item,
+            Modifier.fillMaxWidth().aspectRatio(16f / 10f).clip(RoundedCornerShape(24.dp))
+                .then(if (canPreview) Modifier.clickable { onPreview(item) } else Modifier),
+        )
         Spacer(Modifier.height(16.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
@@ -694,7 +716,7 @@ fun DetailsSheet(item: Item, selected: Boolean, root: File, toggle: () -> Unit) 
                 maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
             )
             Spacer(Modifier.width(12.dp))
-            Text(if (f.isDirectory) "Empty" else ctx.fmt(item.size), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            Text(if (f.isDirectory) "Trống" else ctx.fmt(item.size), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
         }
         Spacer(Modifier.height(8.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -704,44 +726,50 @@ fun DetailsSheet(item: Item, selected: Boolean, root: File, toggle: () -> Unit) 
         }
         Spacer(Modifier.height(16.dp))
         HorizontalDivider()
-        DetailRow("Folder", f.parent.orEmpty().removePrefix(root.path).trimStart('/').ifEmpty { "Internal storage" })
-        DetailRow("Modified", DateUtils.formatDateTime(ctx, item.modified, DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_SHOW_TIME or DateUtils.FORMAT_SHOW_YEAR))
-        if (!f.isDirectory) DetailRow("Type", mimeOf(item.path) ?: f.extension.uppercase().ifEmpty { "Unknown" })
+        DetailRow("Thư mục", folderOf(item.path))
+        DetailRow("Sửa lúc", DateUtils.formatDateTime(ctx, item.modified, DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_SHOW_TIME or DateUtils.FORMAT_SHOW_YEAR))
+        if (!f.isDirectory) DetailRow("Loại", mimeOf(item.path) ?: f.extension.uppercase().ifEmpty { "Không rõ" })
         apk?.let {
-            DetailRow("App", "${it.label} ${it.version.orEmpty()}")
+            DetailRow("Ứng dụng", "${it.label} ${it.version.orEmpty()}")
             DetailRow(
-                "Installed",
+                "Đã cài",
                 when (val v = it.installedVersion) {
-                    null -> "No — this file is the only copy"
-                    it.version -> "Yes, same version. Safe to remove the installer"
-                    else -> "Yes, version $v"
+                    null -> "Chưa — file này là bản duy nhất"
+                    it.version -> "Có, cùng phiên bản. Xóa file cài đặt được"
+                    else -> "Có, phiên bản $v"
                 },
             )
         }
         item.keep?.let { keep ->
             Spacer(Modifier.height(12.dp))
-            Text("Identical to", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text("Giống hệt", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Spacer(Modifier.height(6.dp))
-            Card(shape = RoundedCornerShape(16.dp), colors = whiteCard(), onClick = { if (!openFile(ctx, keep)) noApp(ctx) }) {
+            Card(shape = RoundedCornerShape(16.dp), colors = whiteCard(), onClick = { onPreview(item.copy(path = keep, keep = null)) }) {
                 Row(Modifier.fillMaxWidth().padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
                     FileThumb(item.copy(path = keep, keep = null), 44.dp)
                     Spacer(Modifier.width(12.dp))
                     Column(Modifier.weight(1f)) {
                         Text(File(keep).name, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text("Kept · " + File(keep).parent.orEmpty().removePrefix(root.path).trimStart('/'), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text("Được giữ · " + folderOf(keep), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
-                    Icon(Icons.Outlined.OpenInNew, contentDescription = "Open original", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Icon(Icons.Outlined.OpenInNew, contentDescription = "Xem bản gốc", tint = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
         }
         Spacer(Modifier.height(20.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            // Opening an APK would start an install, so APKs and folders get details only.
-            if (!f.isDirectory && !isApk) {
+            if (canPreview) {
+                OutlinedButton(onClick = { onPreview(item) }, modifier = Modifier.weight(1f).height(50.dp)) {
+                    Icon(Icons.Outlined.Visibility, null, Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text("Xem trước")
+                }
+            } else if (!f.isDirectory && !isApk) {
+                // Opening an APK would start an install, so APKs and folders get details only.
                 OutlinedButton(onClick = { if (!openFile(ctx, item.path)) noApp(ctx) }, modifier = Modifier.weight(1f).height(50.dp)) {
                     Icon(Icons.Outlined.OpenInNew, null, Modifier.size(18.dp))
                     Spacer(Modifier.width(8.dp))
-                    Text("Open")
+                    Text("Mở bằng")
                 }
             }
             val selColor by animateColorAsState(
@@ -756,13 +784,13 @@ fun DetailsSheet(item: Item, selected: Boolean, root: File, toggle: () -> Unit) 
             ) {
                 Icon(if (selected) Icons.Filled.CheckCircle else Icons.Outlined.Delete, null, Modifier.size(18.dp))
                 Spacer(Modifier.width(8.dp))
-                Text(if (selected) "Selected" else "Select to delete")
+                Text(if (selected) "Đã chọn" else "Chọn để xóa")
             }
         }
     }
 }
 
-private fun noApp(ctx: Context) = Toast.makeText(ctx, "No app on this phone can open this file", Toast.LENGTH_SHORT).show()
+private fun noApp(ctx: Context) = Toast.makeText(ctx, "Không có app nào mở được file này", Toast.LENGTH_SHORT).show()
 
 @Composable
 private fun DetailRow(label: String, value: String) {
@@ -816,7 +844,7 @@ fun AppsScreen(resumes: Int, back: () -> Unit) {
     val maxTotal = list.maxOfOrNull { it.total }?.coerceAtLeast(1) ?: 1
 
     Column(Modifier.fillMaxSize()) {
-        TopBar("Apps", apps?.let { plural(it.size, "app") + if (usage) " · ${ctx.fmt(it.sumOf { a -> a.total })}" else "" }, back)
+        TopBar("Ứng dụng", apps?.let { plural(it.size, "ứng dụng") + if (usage) " · ${ctx.fmt(it.sumOf { a -> a.total })}" else "" }, back)
         LazyColumn(contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             if (!usage) item {
                 Card(shape = RoundedCornerShape(20.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.tertiaryContainer)) {
@@ -824,12 +852,12 @@ fun AppsScreen(resumes: Int, back: () -> Unit) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Icon(Icons.Outlined.BarChart, null, tint = MaterialTheme.colorScheme.onTertiaryContainer)
                             Spacer(Modifier.width(10.dp))
-                            Text("See how much space each app uses", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                            Text("Xem mỗi app dùng bao nhiêu dung lượng", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
                         }
                         Spacer(Modifier.height(4.dp))
-                        Text("Allow usage access so Purge can read app, data and cache sizes. Nothing leaves your phone.", style = MaterialTheme.typography.bodySmall)
+                        Text("Cấp quyền truy cập dữ liệu sử dụng để Purge đọc dung lượng app, dữ liệu và cache. Không gì rời khỏi máy.", style = MaterialTheme.typography.bodySmall)
                         Spacer(Modifier.height(10.dp))
-                        Button(onClick = { ctx.startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS)) }) { Text("Allow usage access") }
+                        Button(onClick = { ctx.startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS)) }) { Text("Cấp quyền truy cập sử dụng") }
                     }
                 }
             }
@@ -839,18 +867,18 @@ fun AppsScreen(resumes: Int, back: () -> Unit) {
                         IconBadge(Icons.Outlined.CleaningServices, Category.JUNK.accent, 44)
                         Spacer(Modifier.width(14.dp))
                         Column(Modifier.weight(1f)) {
-                            Text("App caches", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                            Text("Cache ứng dụng", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
                             Text(
-                                if (usage) "${ctx.fmt(list.sumOf { it.cacheBytes })} across all apps. Android clears them after you confirm."
-                                else "Android clears every app's cache after you confirm.",
+                                if (usage) "${ctx.fmt(list.sumOf { it.cacheBytes })} trên mọi app. Android sẽ xóa sau khi bạn xác nhận."
+                                else "Android sẽ xóa cache mọi app sau khi bạn xác nhận.",
                                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
                         Spacer(Modifier.width(8.dp))
                         FilledTonalButton(onClick = {
                             runCatching { clearCaches.launch(Intent(StorageManager.ACTION_CLEAR_APP_CACHE)) }
-                                .onFailure { Toast.makeText(ctx, "This device does not offer clearing all caches", Toast.LENGTH_LONG).show() }
-                        }) { Text("Clear") }
+                                .onFailure { Toast.makeText(ctx, "Máy này không hỗ trợ xóa toàn bộ cache", Toast.LENGTH_LONG).show() }
+                        }) { Text("Xóa") }
                     }
                 }
             }
@@ -882,20 +910,20 @@ private fun AppRow(a: AppInfo, usage: Boolean, maxTotal: Long, modifier: Modifie
                     )
                     Spacer(Modifier.height(6.dp))
                     Text(
-                        "App ${ctx.fmt(a.appBytes)} · Data ${ctx.fmt(a.dataBytes)} · Cache ${ctx.fmt(a.cacheBytes)}",
+                        "App ${ctx.fmt(a.appBytes)} · Dữ liệu ${ctx.fmt(a.dataBytes)} · Cache ${ctx.fmt(a.cacheBytes)}",
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 } else {
-                    Text(if (a.system) "Preinstalled" else a.pkg, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(if (a.system) "Cài sẵn" else a.pkg, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
             IconButton(onClick = {
                 ctx.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${a.pkg}")))
-            }) { Icon(Icons.Outlined.Info, contentDescription = "App info") }
+            }) { Icon(Icons.Outlined.Info, contentDescription = "Thông tin") }
             // Preinstalled apps cannot be uninstalled; their Info screen offers Disable / Uninstall updates.
             if (!a.system) IconButton(onClick = {
                 ctx.startActivity(Intent(Intent.ACTION_DELETE, Uri.parse("package:${a.pkg}")))
-            }) { Icon(Icons.Outlined.Delete, contentDescription = "Uninstall", tint = MaterialTheme.colorScheme.error) }
+            }) { Icon(Icons.Outlined.Delete, contentDescription = "Gỡ cài đặt", tint = MaterialTheme.colorScheme.error) }
         }
     }
 }

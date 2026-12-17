@@ -1,7 +1,7 @@
 # Purge Mobile
 
 Android storage cleaner inspired by [Purge for macOS](https://github.com/jithin-sabu/purge-app).
-Kotlin + Jetpack Compose, single activity. Only AndroidX libraries.
+Kotlin + Jetpack Compose, single activity. Only AndroidX libraries. The interface is in Vietnamese.
 
 | Home | Junk | Duplicates | Apps |
 |---|---|---|---|
@@ -11,6 +11,10 @@ Kotlin + Jetpack Compose, single activity. Only AndroidX libraries.
 |---|---|---|---|
 | <img src="docs/preview.png" width="200"> | <img src="docs/confirm.png" width="200"> | <img src="docs/freed.png" width="200"> | <img src="docs/home-dark.png" width="200"> |
 
+| All folders | PDF preview |
+|---|---|
+| <img src="docs/folders.png" width="200"> | <img src="docs/preview-pdf.png" width="200"> |
+
 Screenshots are from an Android 15 emulator with sample files.
 
 ## What it lists
@@ -18,17 +22,26 @@ Screenshots are from an Android 15 emulator with sample files.
 | Tab | Rule | Label |
 |---|---|---|
 | Junk | files in any `.thumbnails` folder (never `.nomedia` or other dot-file markers, except `.thumbdata*`); `.pending-*` saves, `*.crdownload *.part *.partial *.tmp *.temp *.log` untouched > 1 day | Safe to clean |
-| Empty folders | empty, non-hidden folders (never the standard top-level ones: DCIM, Download, …) | Safe to clean |
+| Empty folders | empty folders with no hidden folder on their path (never the standard top-level ones: DCIM, Download, …) | Safe to clean |
 | Gallery trash | `.trashed-*` files: items deleted in the gallery, removed by Android within 30 days | Check first |
 | APK files | `*.apk *.apks *.xapk *.apkm` | Check first |
 | Old downloads | anything in `Download/` older than 90 days | Check first |
 | Duplicates | files ≥ 100 KB with the same size, same first 64 KB, then same SHA-256; the oldest copy is kept and not listed | Check first |
-| Large files | files ≥ 50 MB | Check first |
+| Large files | files ≥ 50 MB, including inside hidden app folders | Check first |
 | Apps | user apps and launcher-visible preinstalled apps, with icon and app / data / cache size; Info, Uninstall (user apps only, system dialog), "Clear all app caches" (system dialog) | — |
 
-The scan covers shared storage and `Android/media` (where WhatsApp, Telegram and others keep media since
-Android 11). Tap any file to open a details sheet: large preview, folder, date, type, the copy a duplicate
-matches, whether an APK's app is installed, and **Open** to view it in another app before deleting.
+The scan covers every mounted volume (internal storage, SD cards, USB drives) and every folder on them,
+hidden ones and `Android/media` included (WhatsApp, Telegram and others keep media there since Android 11).
+Only `Android/data` and `Android/obb` are skipped: Android 11+ blocks them for every app.
+In hidden app folders only large files and duplicates are listed, always as *Check first*; a duplicate
+keeps the visible copy over one inside a hidden folder.
+
+**All folders** shows every folder with its size, largest first, hidden ones included, and opens any file.
+
+Files preview inside the app: images (pinch / double-tap zoom), video and audio with a seek bar, PDF pages,
+and text or log files (first 200 K characters). Tap a thumbnail to preview, or a row for its details
+(folder, date, type, the copy a duplicate matches, whether an APK's app is installed). A listed file can
+be selected for deletion from the preview.
 
 Home shows a storage ring (used / found to review / free), the total safe to clean with a one-tap
 "Clean safe items", and one card per category. Rows show real previews: image and video thumbnails,
@@ -37,8 +50,9 @@ album art, and the icon inside each APK.
 ## Safety
 
 - Allowlist: a file no rule matches is never listed, so never deleted.
-- Never entered: `Android/data`, `Android/obb`, hidden folders (except thumbnail caches), symlinks.
-- Never listed: hidden files (except thumbnail cache files), `.nomedia`, hidden or standard top-level folders.
+- Never entered: `Android/data`, `Android/obb`, symlinks.
+- Never listed: hidden files (except thumbnail cache files), `.nomedia`, hidden or standard top-level folders,
+  and small files inside hidden app folders. Nothing in a hidden folder is ever *Safe to clean*.
 - Every delete re-checks: path still inside storage root, reachable by the scanner, not a standard folder,
   file size unchanged since the scan, empty folder still empty, and a duplicate's kept copy still exists
   and is not in the same batch.

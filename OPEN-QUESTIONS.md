@@ -14,3 +14,6 @@
 | Update = browser download + manual install (no `REQUEST_INSTALL_PACKAGES`) | Users who don't open the download stay on the old version |
 | `material-icons-extended` for ~25 icons instead of hand-written vectors | Debug APK is ~64 MB; release is ~1.8 MB after R8. If R8 is ever disabled, release grows the same way |
 | Apps list shows preinstalled apps only if they have a launcher icon | Background-only system apps using lots of space are not shown |
+| Interface strings are Vietnamese literals in the Kotlin code, not `strings.xml` | A second language means moving every string to resources first |
+| Full scan enters hidden app folders but lists only files ≥ 50 MB and duplicates there, as *Check first* | An app may still need a large file in its hidden folder; the user decides, nothing there is pre-selected |
+| In-app preview: images, video, audio, PDF, text; other types open in another app | Office documents and archives cannot be previewed in the app |

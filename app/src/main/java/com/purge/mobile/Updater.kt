@@ -33,7 +33,7 @@ object Updater {
         conn.connectTimeout = 15_000
         conn.readTimeout = 30_000
         if (conn is HttpURLConnection && conn.responseCode != HttpURLConnection.HTTP_OK) {
-            error("Server answered ${conn.responseCode}")
+            error("Máy chủ trả lỗi ${conn.responseCode}")
         }
         val total = conn.contentLengthLong
         val part = File(dest.path + ".part")
@@ -52,10 +52,10 @@ object Updater {
         }
         if (total > 0 && part.length() != total) {
             part.delete()
-            error("Download stopped early")
+            error("Tải bị ngắt giữa chừng")
         }
         dest.delete()
-        if (!part.renameTo(dest)) error("Could not save the update")
+        if (!part.renameTo(dest)) error("Không lưu được bản cập nhật")
     }
 
     /** Null when up to date, offline, rate-limited, or the release has no APK. */

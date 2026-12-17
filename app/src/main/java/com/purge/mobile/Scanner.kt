@@ -6,16 +6,16 @@ import java.security.MessageDigest
 
 // Pure JVM code (no android.*) so the safety rules run in plain unit tests.
 
-enum class Safety(val label: String) { SAFE("Safe to clean"), CHECK("Check first") }
+enum class Safety(val label: String) { SAFE("Dọn an toàn"), CHECK("Cần xem") }
 
 enum class Category(val title: String) {
-    JUNK("Junk"),
-    EMPTY_FOLDERS("Empty folders"),
-    TRASH("Gallery trash"),
-    APKS("APK files"),
-    OLD_DOWNLOADS("Old downloads"),
-    DUPLICATES("Duplicates"),
-    LARGE("Large files"),
+    JUNK("File rác"),
+    EMPTY_FOLDERS("Thư mục rỗng"),
+    TRASH("Thùng rác ảnh"),
+    APKS("File APK"),
+    OLD_DOWNLOADS("Tải về cũ"),
+    DUPLICATES("File trùng"),
+    LARGE("File lớn"),
 }
 
 data class Verdict(val category: Category, val safety: Safety, val reason: String)
@@ -50,15 +50,16 @@ object Rules {
     private fun inThumbs(rel: String) = nameOf(parentOf(rel)) == ".thumbnails"
 
     /**
-     * Android/data and Android/obb hold other apps' private data and are never entered. Android/media is
-     * shared media (WhatsApp, Telegram… keep photos and videos there since Android 11) and is scanned.
-     * Hidden folders belong to apps, except thumbnail caches.
+     * Every folder is scanned except Android/data and Android/obb (other apps' private data; Android 11+
+     * blocks them for every app anyway). Android/media is shared media: WhatsApp, Telegram… keep photos
+     * and videos there since Android 11.
      */
-    fun canEnter(rel: String): Boolean {
-        if (rel.startsWith("Android/") && rel != "Android/media" && !rel.startsWith("Android/media/")) return false
-        val name = nameOf(rel)
-        return !name.startsWith(".") || name == ".thumbnails"
-    }
+    fun canEnter(rel: String): Boolean =
+        !rel.startsWith("Android/") || rel == "Android/media" || rel.startsWith("Android/media/")
+
+    /** Inside a hidden folder an app owns (any ".name" folder on the path except a thumbnail cache). */
+    fun inHiddenFolder(rel: String): Boolean =
+        parentOf(rel).split('/').any { it.startsWith(".") && it != ".thumbnails" }
 
     /** Hidden files belong to apps. Exceptions: the .thumbdata caches inside thumbnail folders, and the
      *  .trashed- / .pending- files MediaStore makes. Other dot-files in thumbnail folders are system
@@ -73,31 +74,37 @@ object Rules {
     /** [rel] is relative to the storage root, e.g. "Download/a.apk". First matching rule wins. */
     fun classify(rel: String, size: Long, modified: Long, now: Long): Verdict? {
         if (isHiddenFile(rel)) return null
+        // Apps keep working data in hidden folders: only ever surface big files there, never as "safe".
+        if (inHiddenFolder(rel)) {
+            return if (size >= LARGE_BYTES) Verdict(Category.LARGE, Safety.CHECK, "Nằm trong thư mục ẩn của app; app có thể vẫn cần") else null
+        }
         val ext = nameOf(rel).substringAfterLast('.', "").lowercase()
         val age = now - modified
         return when {
             inThumbs(rel) ->
-                Verdict(Category.JUNK, Safety.SAFE, "Thumbnail cache; rebuilt automatically")
+                Verdict(Category.JUNK, Safety.SAFE, "Cache ảnh thu nhỏ; sẽ tự tạo lại")
             nameOf(rel).startsWith(".pending-") && age > DAY ->
-                Verdict(Category.JUNK, Safety.SAFE, "Unfinished save an app abandoned")
+                Verdict(Category.JUNK, Safety.SAFE, "File lưu dở mà app bỏ lại")
             nameOf(rel).startsWith(".trashed-") ->
-                Verdict(Category.TRASH, Safety.CHECK, "In the gallery trash; Android removes it within 30 days")
+                Verdict(Category.TRASH, Safety.CHECK, "Trong thùng rác thư viện; Android tự xóa sau 30 ngày")
             ext in TEMP_EXT && age > DAY ->
-                Verdict(Category.JUNK, Safety.SAFE, "Unfinished download or temp file, untouched for over a day")
+                Verdict(Category.JUNK, Safety.SAFE, "File tải dở hoặc file tạm, không đụng tới hơn 1 ngày")
             ext == "log" && age > DAY ->
-                Verdict(Category.JUNK, Safety.SAFE, "Log file, untouched for over a day")
+                Verdict(Category.JUNK, Safety.SAFE, "File log, không đụng tới hơn 1 ngày")
             ext in APK_EXT ->
-                Verdict(Category.APKS, Safety.CHECK, "App installer; deleting it does not uninstall the app")
+                Verdict(Category.APKS, Safety.CHECK, "File cài app; xóa không gỡ app")
             rel.startsWith("Download/") && age > OLD_DOWNLOAD_DAYS * DAY ->
-                Verdict(Category.OLD_DOWNLOADS, Safety.CHECK, "Downloaded over $OLD_DOWNLOAD_DAYS days ago")
+                Verdict(Category.OLD_DOWNLOADS, Safety.CHECK, "Tải về hơn $OLD_DOWNLOAD_DAYS ngày trước")
             size >= LARGE_BYTES ->
-                Verdict(Category.LARGE, Safety.CHECK, "Personal file over 50 MB")
+                Verdict(Category.LARGE, Safety.CHECK, "File cá nhân trên 50 MB")
             else -> null
         }
     }
 
+    /** Apps may expect their hidden folders to exist, so only visible empty folders are listed. */
     fun emptyFolder(rel: String): Verdict? =
-        if (rel in STANDARD_DIRS || nameOf(rel).startsWith(".")) null else Verdict(Category.EMPTY_FOLDERS, Safety.SAFE, "Empty folder")
+        if (rel in STANDARD_DIRS || rel.split('/').any { it.startsWith(".") }) null
+        else Verdict(Category.EMPTY_FOLDERS, Safety.SAFE, "Thư mục rỗng")
 
     /** Re-checked right before every delete: inside root, reachable by the scanner, not a standard folder. */
     fun isDeletable(root: File, target: File): Boolean {
@@ -108,26 +115,47 @@ object Rules {
         if (rel in STANDARD_DIRS) return false
         val parts = rel.split('/')
         val ancestorsOk = (1 until parts.size).all { canEnter(parts.subList(0, it).joinToString("/")) }
-        return ancestorsOk && if (target.isDirectory) canEnter(rel) else !isHiddenFile(rel)
+        return ancestorsOk && if (target.isDirectory) canEnter(rel) && emptyFolder(rel) != null else !isHiddenFile(rel)
     }
 }
 
-class Scanner(private val root: File, private val now: Long = System.currentTimeMillis()) {
+/** Scans every storage volume in [roots] (internal storage first, then SD cards / USB drives). */
+class Scanner(private val roots: List<File>, private val now: Long = System.currentTimeMillis()) {
+    constructor(root: File, now: Long = System.currentTimeMillis()) : this(listOf(root), now)
+
     private companion object { const val HEAD_BYTES = 64L * 1024 }
 
-    private fun rel(f: File) = f.path.removePrefix(root.path).trimStart('/')
+    /** Bytes under every folder seen (absolute path), hidden files included; filled by [scan]. */
+    val folderSizes = HashMap<String, Long>()
+
+    private fun rootOf(path: String) = roots.firstOrNull { path == it.path || path.startsWith(it.path + "/") }
+    private fun rel(f: File): String {
+        val r = rootOf(f.path) ?: return f.path
+        return f.path.removePrefix(r.path).trimStart('/')
+    }
+
+    private fun addSize(file: File, size: Long) {
+        val root = rootOf(file.path) ?: return
+        var d = file.parentFile
+        while (d != null) {
+            folderSizes.merge(d.path, size, Long::plus)
+            if (d.path == root.path) break
+            d = d.parentFile
+        }
+    }
 
     /** [onProgress] gets the number of files checked so far and the folder being read. */
     fun scan(onProgress: (Int, String) -> Unit = { _, _ -> }): List<Item> {
         val items = mutableListOf<Item>()
         val dupCandidates = mutableListOf<File>()
-        val stack = ArrayDeque(listOf(root))
+        folderSizes.clear()
+        val stack = ArrayDeque(roots)
         var seen = 0
         while (stack.isNotEmpty()) {
             val dir = stack.removeLast()
             val children = dir.listFiles() ?: continue
             onProgress(seen, rel(dir))
-            if (children.isEmpty() && dir != root) {
+            if (children.isEmpty() && dir !in roots) {
                 Rules.emptyFolder(rel(dir))?.let { items += Item(dir.path, 0, dir.lastModified(), it) }
             }
             for (f in children) {
@@ -137,8 +165,9 @@ class Scanner(private val root: File, private val now: Long = System.currentTime
                     if (Rules.canEnter(r)) stack += f
                     continue
                 }
-                if (Rules.isHiddenFile(r)) continue
                 val size = f.length()
+                addSize(f, size)
+                if (Rules.isHiddenFile(r)) continue
                 val v = Rules.classify(r, size, f.lastModified(), now)
                 if (v != null) items += Item(f.path, size, f.lastModified(), v)
                 // Junk and trash are going away anyway; a duplicate of them is not worth flagging.
@@ -146,13 +175,14 @@ class Scanner(private val root: File, private val now: Long = System.currentTime
                 seen++
             }
         }
-        onProgress(seen, "Comparing files for duplicates")
+        onProgress(seen, "Đang so sánh tìm file trùng")
         val dups = duplicates(dupCandidates)
         val dupPaths = dups.map { it.path }.toSet()
         return items.filterNot { it.path in dupPaths } + dups
     }
 
-    /** Same size, then same first 64 KB, then same full SHA-256. The oldest copy is kept and not listed. */
+    /** Same size, then same first 64 KB, then same full SHA-256. One copy is kept and not listed: a copy
+     *  outside hidden app folders first (an app may purge its own copy later), then the oldest. */
     private fun duplicates(files: List<File>): List<Item> =
         files.groupBy { it.length() }.values.filter { it.size > 1 }
             .flatMap { sameSize -> sameSize.groupBy { sha256(it, HEAD_BYTES) }.filterKeys { it != null }.values.filter { it.size > 1 } }
@@ -161,11 +191,11 @@ class Scanner(private val root: File, private val now: Long = System.currentTime
                 else sameHead.groupBy { sha256(it) }.filterKeys { it != null }.values.filter { it.size > 1 }
             }
             .flatMap { group ->
-                val keep = group.minBy { it.lastModified() }
+                val keep = group.minWith(compareBy<File>({ Rules.inHiddenFolder(rel(it)) }, { it.lastModified() }))
                 group.filter { it != keep }.map {
                     Item(
                         it.path, it.length(), it.lastModified(),
-                        Verdict(Category.DUPLICATES, Safety.CHECK, "Same content as ${rel(keep)}; that older copy is kept"),
+                        Verdict(Category.DUPLICATES, Safety.CHECK, "Giống hệt ${rel(keep)}, bản đó được giữ lại"),
                         keep = keep.path,
                     )
                 }
@@ -194,6 +224,7 @@ class Scanner(private val root: File, private val now: Long = System.currentTime
         var bytes = 0L
         for (item in items) {
             val f = File(item.path)
+            val root = rootOf(item.path) ?: continue
             if (!Rules.isDeletable(root, f)) continue
             val keep = item.keep
             if (keep != null && (keep in batch || !File(keep).exists())) continue
