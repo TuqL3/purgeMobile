@@ -1,6 +1,6 @@
 # Purge Mobile
 
-Android storage cleaner inspired by [Purge for macOS](https://github.com/jithin-sabu/purge-app).
+Android storage cleaner
 <img src="docs/logo.png" width="96" align="right">
 
 Kotlin + Jetpack Compose, single activity. Only AndroidX libraries. The interface is in Vietnamese.
